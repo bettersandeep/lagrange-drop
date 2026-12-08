@@ -186,11 +186,11 @@ function DebrisTip({ hover }: { hover: DebrisHover }) {
   return (
     <div className="tooltip" style={{ left: hover.x, top: hover.y }}>
       <span className="avatar" style={{ background: hover.accent ?? 'var(--stone)' }}>
-        {hover.avatarUrl ? <img src={hover.avatarUrl} alt="" /> : hover.user.charAt(0).toUpperCase()}
+        {hover.avatarUrl ? <img src={hover.avatarUrl} alt="" /> : hover.badge}
       </span>
       <span className="tooltip-text">
-        <b>{hover.isStarter ? hover.user : `u/${hover.user}`}</b>
-        <small>{hover.isStarter ? 'Orbital Probe' : (hover.variantLabel ?? 'Wreckage')}</small>
+        <b>{hover.title}</b>
+        <small>{hover.subtitle}</small>
       </span>
     </div>
   );

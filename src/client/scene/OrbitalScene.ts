@@ -41,25 +41,57 @@ export interface RocketEvent {
   ref?: string;
 }
 
-export interface DebrisHover {
-  user: string;
+/** Tooltip payload for any hovered scene object: debris, parts, rocket, station, asteroids, planet. */
+export interface SceneHover {
   /** Pixel coordinates relative to the scene container's top-left corner. */
   x: number;
   y: number;
+  title: string;
+  subtitle: string;
+  /** Short glyph shown in the round badge when there is no avatar. */
+  badge: string;
   avatarUrl?: string;
   accent?: string;
+  /** Debris only: the crashing player, or the probe name for seeded wrecks. */
+  user?: string;
   variantLabel?: string;
   /** Seeded probe wreck, not a Redditor. */
   isStarter?: boolean;
 }
 
+export type DebrisHover = SceneHover;
+
 const DEBRIS_LABELS = ['Snapped Solar Wing', 'Cracked Capsule', 'Twisted Dish Antenna', 'Spent Booster Stage'];
+
+/** Real-life names for scene objects, picked deterministically per level seed or part id. */
+const PLANET_NAMES: Record<BiomeId, [string, string]> = {
+  meadow: ['Earth', 'Home Planet'],
+  glacier: ['Europa', 'Icy Ocean World'],
+  coral: ['Kepler-22b', 'Ocean Super-Earth'],
+  ember: ['Io', 'Volcanic World'],
+  candy: ['Enceladus', 'Cryo-Plume World'],
+};
+const STATION_NAMES = ['Lunar Gateway', 'ISS-Lagrange', 'Tiangong Relay', 'Gateway L1'];
+const ASTEROID_NAMES = ['101955 Bennu', '99942 Apophis', '16 Psyche', '433 Eros', '25143 Itokawa', '162173 Ryugu', '4 Vesta', '1 Ceres'];
+const PART_NAMES: Record<PartKind, { names: string[]; subtitle: string; badge: string }> = {
+  ring: { names: ['Hall-Effect Gate', 'NEXT-C Ion Gate', 'VASIMR Gate'], subtitle: 'Ion Gate · Boost', badge: 'G' },
+  buoy: { names: ['Phobos', 'Deimos', 'Dimorphos', 'Dactyl', 'Hyperion'], subtitle: 'Moonlet · Gravity Pull', badge: 'M' },
+  sail: { names: ['IKAROS Sail', 'LightSail 2', 'ACS3 Solar Sail'], subtitle: 'Solar Sail · Reflect', badge: 'S' },
+  repulsor: { names: ['PSR B1919+21', 'Vela Pulsar', 'Crab Pulsar', 'PSR J0437'], subtitle: 'Pulsar · Repulse', badge: 'P' },
+  nebula: { names: ['Helix Dust Cloud', 'Orion Veil', 'Carina Plume'], subtitle: 'Aerobrake · Drag', badge: 'N' },
+};
+const fnv = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+const hexOf = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 export interface OrbitalSceneCallbacks {
   onPartsChange?: (parts: Part[]) => void;
   onRocketEvent?: (e: RocketEvent) => void;
   onSimEnd?: (result: SimResult) => void;
-  onHoverDebris?: (hover: DebrisHover | null) => void;
+  onHoverDebris?: (hover: SceneHover | null) => void;
   onSelectPart?: (part: Part | null) => void;
   /** UGC mode only: fired after the player drags the launch pad, station, or an asteroid. */
   onLevelEdit?: (level: Level) => void;
@@ -1652,7 +1684,7 @@ export class OrbitalScene {
   setShowDebris(show: boolean): void {
     this.showDebris = show;
     this.debrisGroup.visible = show;
-    if (!show) this.setHoveredDebris(null);
+    if (!show) this.setHovered(null);
     this.updatePreview();
   }
 
@@ -1758,7 +1790,7 @@ export class OrbitalScene {
     this.renderer.domElement.style.touchAction = on ? 'auto' : 'none';
     if (on) {
       this.selectPart(null);
-      this.setHoveredDebris(null);
+      this.setHovered(null);
       this.drag = { kind: 'none' };
       this.preview.visible = false;
     } else if (this.mode === 'build') {
@@ -2351,7 +2383,7 @@ export class OrbitalScene {
     if (this.splash || !this.level) return;
     this.renderer.domElement.setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    this.setHoveredDebris(null);
+    this.setHovered(null);
 
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
@@ -2394,7 +2426,7 @@ export class OrbitalScene {
       const p = this.planePoint(e.clientX, e.clientY);
       this.aimHover = this.canEdit() && this.onAimKnob(p);
       this.setCursor(this.aimHover ? 'grab' : '');
-      this.setHoveredDebris(this.debrisAt(p));
+      this.setHovered(this.hoverAt(p));
       return;
     }
     prev.x = e.clientX;
@@ -2468,14 +2500,14 @@ export class OrbitalScene {
       else {
         this.selectPart(null);
         // Touch has no hover: a tap on a satellite shows its tooltip instead.
-        this.setHoveredDebris(this.debrisAt(p));
+        this.setHovered(this.hoverAt(p));
       }
     }
   };
 
   private readonly onPointerLeave = (e: PointerEvent): void => {
     if (e.pointerType !== 'mouse') return;
-    this.setHoveredDebris(null);
+    this.setHovered(null);
     this.aimHover = false;
     if (this.drag.kind !== 'aim') this.setCursor('');
   };
@@ -2570,23 +2602,103 @@ export class OrbitalScene {
     return best;
   }
 
-  private setHoveredDebris(d: Debris | null): void {
-    if ((d?.id ?? null) === this.hoveredDebris) return;
-    this.hoveredDebris = d?.id ?? null;
-    if (!d) {
+  private hoverAt(p: THREE.Vector3 | null): { id: string; wx: number; wy: number; wz: number; data: Omit<SceneHover, 'x' | 'y'> } | null {
+    if (!p || !this.level) return null;
+    const d = this.debrisAt(p);
+    if (d && !isDebrisCleared(d, this.parts)) {
+      const look = debrisLook(d);
+      const variantLabel = DEBRIS_LABELS[look.variant] ?? 'Wreckage';
+      return {
+        id: `debris:${d.id}`,
+        wx: d.x,
+        wy: 0.4,
+        wz: d.z,
+        data: {
+          title: d.isStarter ? d.user : `u/${d.user}`,
+          subtitle: d.isStarter ? 'Orbital Probe' : variantLabel,
+          badge: d.user.charAt(0).toUpperCase(),
+          avatarUrl: d.avatarUrl,
+          accent: look.accent,
+          user: d.user,
+          variantLabel,
+          isStarter: d.isStarter,
+        },
+      };
+    }
+    const part = this.partAt(p);
+    if (part) {
+      const info = PART_NAMES[part.kind];
+      const name = info.names[fnv(part.id) % info.names.length]!;
+      return {
+        id: `part:${part.id}`,
+        wx: part.x,
+        wy: 0.6,
+        wz: part.z,
+        data: { title: name, subtitle: info.subtitle, badge: info.badge, accent: hexOf(PART_COLORS[part.kind]) },
+      };
+    }
+    if (this.mode === 'build') {
+      const lx = this.level.launch.x;
+      const lz = this.level.launch.z;
+      if (Math.hypot(p.x - lx, p.z - lz) < 0.95) {
+        return {
+          id: 'rocket',
+          wx: lx,
+          wy: 0.7,
+          wz: lz,
+          data: { title: 'LVM3-Lagrange', subtitle: 'Orbital Launcher', badge: 'R', accent: '#ff4500' },
+        };
+      }
+    }
+    const st = this.level.station;
+    if (Math.hypot(p.x - st.x, p.z - st.z) < Math.max(st.radius * 1.15, 1.5)) {
+      const name = STATION_NAMES[this.level.seed % STATION_NAMES.length]!;
+      return {
+        id: 'station',
+        wx: st.x,
+        wy: 0.9,
+        wz: st.z,
+        data: { title: name, subtitle: 'Orbital Station · Docking', badge: 'S', accent: '#38d9c0' },
+      };
+    }
+    for (let i = 0; i < this.level.asteroids.length; i++) {
+      const a = this.level.asteroids[i]!;
+      if (Math.hypot(p.x - a.x, p.z - a.z) < a.radius * 1.35) {
+        const name = ASTEROID_NAMES[(this.level.seed + i) % ASTEROID_NAMES.length]!;
+        return {
+          id: `ast:${i}`,
+          wx: a.x,
+          wy: a.radius + 0.3,
+          wz: a.z,
+          data: { title: name, subtitle: 'Asteroid · Gravity Well', badge: 'A', accent: '#a89a8c' },
+        };
+      }
+    }
+    if (Math.hypot(p.x, p.z) < this.level.planet.radius * 1.08) {
+      const [name, subtitle] = PLANET_NAMES[this.level.biome];
+      return {
+        id: 'planet',
+        wx: 0,
+        wy: this.level.planet.radius * 0.7,
+        wz: 0,
+        data: { title: name, subtitle, badge: name.charAt(0).toUpperCase(), accent: hexOf(biomeOf(this.level.biome).colors.planet) },
+      };
+    }
+    return null;
+  }
+
+  private setHovered(target: { id: string; wx: number; wy: number; wz: number; data: Omit<SceneHover, 'x' | 'y'> } | null): void {
+    if ((target?.id ?? null) === this.hoveredDebris) return;
+    this.hoveredDebris = target?.id ?? null;
+    if (!target) {
       this.cb.onHoverDebris?.(null);
       return;
     }
-    const v = new THREE.Vector3(d.x, 0.4, d.z).project(this.camera);
-    const look = debrisLook(d);
+    const v = new THREE.Vector3(target.wx, target.wy, target.wz).project(this.camera);
     this.cb.onHoverDebris?.({
-      user: d.user,
-      isStarter: d.isStarter,
+      ...target.data,
       x: ((v.x + 1) / 2) * this.container.clientWidth,
       y: ((1 - v.y) / 2) * this.container.clientHeight,
-      avatarUrl: d.avatarUrl,
-      accent: look.accent,
-      variantLabel: DEBRIS_LABELS[look.variant],
     });
   }
 }
