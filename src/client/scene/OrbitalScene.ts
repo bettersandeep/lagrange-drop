@@ -1465,74 +1465,76 @@ float fbm(vec3 p) {
   return s;
 }
 
-// One aurora curtain: a thin bright edge at height h, warped by flowing noise, with rays fading
-// toward the horizon. Returns (edge, curtain) so the caller can tint them separately.
+// One aurora curtain: a crisp luminous lower edge with shimmering vertical light pillars
+// sweeping upward into flowing color-shifted folds.
 vec2 ribbon(vec3 d, float t, float h, float freq, float seed) {
   float az = atan(d.z, d.x);
-  vec3 q = d * 2.2 + vec3(seed, t * 0.6, -t * 0.4);
-  float warp = fbm(q + 1.5 * fbm(q * 1.7 + t)) - 0.5;
-  float center = h + 0.09 * sin(az * freq + t * 1.3 + seed) + 0.16 * warp;
-  float dist = d.y - center; // > 0 toward the horizon
-  float edge = exp(-dist * dist / 0.0025);
-  float curtain = smoothstep(-0.03, 0.0, dist) * exp(-max(dist, 0.0) * 6.0);
-  float rays = 0.55 + 0.45 * fbm(vec3(az * 7.0 + seed, d.y * 1.5, t * 0.5));
-  return vec2(edge, curtain) * rays;
+  vec3 q = d * 2.4 + vec3(seed, t * 0.55, -t * 0.38);
+  float warp = fbm(q + 1.6 * fbm(q * 1.8 + t * 0.9)) - 0.5;
+  float center = h + 0.085 * sin(az * freq + t * 1.2 + seed) + 0.17 * warp;
+  float dist = d.y - center; // > 0 toward the horizon / upper curtain
+  float edge = exp(-dist * dist / 0.0018);
+  float curtain = smoothstep(-0.025, 0.008, dist) * exp(-max(dist, 0.0) * 5.2);
+  // Crisp vertical aurora pillars / folds that ripple gently along the curtain.
+  float foldA = pow(0.5 + 0.5 * sin(az * 22.0 + warp * 14.0 + t * 2.4 + seed), 2.2);
+  float foldB = pow(0.5 + 0.5 * sin(az * 37.0 - warp * 9.0 - t * 1.7 + seed * 1.7), 2.6);
+  float pillars = 0.35 + 0.65 * (0.65 * foldA + 0.35 * foldB);
+  return vec2(edge * (0.6 + 0.4 * pillars), curtain * pillars);
 }
 
 void main() {
   vec3 d = normalize(vDir);
-  float t = uTime * 0.08;
+  float t = uTime * 0.09;
   float ay = abs(d.y);
 
-  // Deep-space gradient: darker toward the poles, faint cosmic haze along the orbital plane.
-  vec3 col = uSkyColor * mix(1.12, 0.6, smoothstep(0.0, 0.95, ay));
-  col += mix(uAuroraA, uAuroraC, 0.5) * 0.045 * exp(-d.y * d.y * 12.0);
+  // Deeper midnight-cosmos backdrop so aurora curtains and spiral galaxies pop cleanly.
+  vec3 col = uSkyColor * mix(0.84, 0.40, smoothstep(0.0, 0.95, ay));
+  col += mix(uAuroraA, uAuroraC, 0.5) * 0.035 * exp(-d.y * d.y * 12.0);
 
-  // Wispy nebula clouds.
-  float neb = smoothstep(0.45, 0.85, fbm(d * 1.6 + vec3(0.0, t * 0.25, 0.0)));
-  col += uAuroraC * 0.07 * neb;
+  // Wispy deep nebula clouds.
+  float neb = smoothstep(0.48, 0.86, fbm(d * 1.7 + vec3(0.0, t * 0.22, 0.0)));
+  col += uAuroraC * 0.065 * neb;
 
-  // The default camera looks ~20-60 degrees below the orbital plane, so both curtains hang there
-  // (one mirrored above for free-look).
-  vec2 r1 = ribbon(d, t, -0.42, 3.0, 0.0);
-  vec2 r2 = ribbon(d, t * 0.8, -0.7, 2.0, 4.7);
-  vec2 r3 = ribbon(vec3(d.x, -d.y, d.z), t * 0.9, -0.5, 2.5, 9.1);
-  vec3 glow = 0.55 * r1.x * uAuroraA + 0.75 * r1.y * mix(uAuroraA, uAuroraB, 0.6)
-            + 0.45 * r2.x * uAuroraB + 0.6 * r2.y * mix(uAuroraB, uAuroraC, 0.5)
-            + (0.4 * r3.x + 0.55 * r3.y) * uAuroraC;
-  col += glow * 0.24;
+  // Shimmering aurora curtains (emerald/cyan crisp lower edge rising into violet/teal folds).
+  vec2 r1 = ribbon(d, t, -0.36, 3.0, 0.0);
+  vec2 r2 = ribbon(d, t * 0.82, -0.64, 2.0, 4.7);
+  vec2 r3 = ribbon(vec3(d.x, -d.y, d.z), t * 0.9, -0.45, 2.5, 9.1);
+  vec3 glow = 0.85 * r1.x * uAuroraA + 0.95 * r1.y * mix(uAuroraA, uAuroraB, 0.68)
+            + 0.65 * r2.x * uAuroraB + 0.78 * r2.y * mix(uAuroraB, uAuroraC, 0.6)
+            + (0.55 * r3.x + 0.68 * r3.y) * uAuroraC;
+  col += glow * 0.44;
 
-  // Deep-space real galaxy easter eggs (subtle, iconic silhouettes gleaming in the background sky):
-  // 1. Andromeda (M31): tilted luminous cream-blue spiral disk in the lower-left deep sky.
+  // Deep-space real galaxy easter eggs (hoverable to inspect their real astronomy names!):
+  // 1. Andromeda (M31): tilted luminous cream-blue spiral disk in the upper-left deep sky.
   {
-    vec3 c = normalize(vec3(-0.62, -0.52, -0.58));
+    vec3 c = normalize(vec3(-0.56, -0.44, -0.70));
     vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
     vec3 v = cross(c, u);
     vec2 p = vec2(dot(d, u), dot(d, v));
     float ca = 0.84, sa = 0.54;
-    vec2 q = vec2(p.x * ca - p.y * sa, (p.x * sa + p.y * ca) * 3.2);
+    vec2 q = vec2(p.x * ca - p.y * sa, (p.x * sa + p.y * ca) * 3.1);
     float r = length(q);
     float ang = atan(q.y, q.x);
-    float arms = 0.6 + 0.4 * cos(ang * 2.0 - r * 26.0);
+    float arms = 0.58 + 0.42 * cos(ang * 2.0 - r * 26.0);
     float mask = smoothstep(-0.2, 0.2, dot(d, c));
-    float disk = exp(-r * r * 140.0) * arms;
-    float core = exp(-r * r * 1200.0);
-    col += mask * (vec3(0.68, 0.80, 1.0) * disk * 0.28 + vec3(1.0, 0.94, 0.82) * core * 0.65);
+    float disk = exp(-r * r * 115.0) * arms;
+    float core = exp(-r * r * 950.0);
+    col += mask * (vec3(0.68, 0.82, 1.0) * disk * 0.44 + vec3(1.0, 0.94, 0.82) * core * 0.88);
   }
-  // 2. Whirlpool (M51 + NGC 5195): face-on twin-arm spiral + companion dwarf in the lower-right sky.
+  // 2. Whirlpool (M51 + NGC 5195): face-on twin-arm spiral + companion dwarf in the upper-right sky.
   {
-    vec3 c = normalize(vec3(0.66, -0.46, -0.59));
+    vec3 c = normalize(vec3(0.58, -0.40, -0.71));
     vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
     vec3 v = cross(c, u);
     vec2 p = vec2(dot(d, u), dot(d, v));
     float r = length(p);
     float ang = atan(p.y, p.x);
-    float arms = 0.55 + 0.45 * cos(ang * 2.0 - log(r + 0.012) * 5.2);
+    float arms = 0.52 + 0.48 * cos(ang * 2.0 - log(r + 0.012) * 5.2);
     float mask = smoothstep(-0.2, 0.2, dot(d, c));
-    float spiral = exp(-r * r * 220.0) * arms;
-    float core = exp(-r * r * 2200.0);
-    float comp = exp(-dot(p - vec2(0.085, 0.03), p - vec2(0.085, 0.03)) * 2800.0);
-    col += mask * (vec3(0.62, 0.78, 1.0) * spiral * 0.26 + vec3(1.0, 0.92, 0.80) * (core * 0.55 + comp * 0.35));
+    float spiral = exp(-r * r * 175.0) * arms;
+    float core = exp(-r * r * 1700.0);
+    float comp = exp(-dot(p - vec2(0.095, 0.035), p - vec2(0.095, 0.035)) * 2200.0);
+    col += mask * (vec3(0.64, 0.80, 1.0) * spiral * 0.42 + vec3(1.0, 0.92, 0.80) * (core * 0.78 + comp * 0.48));
   }
   // 3. Sombrero (M104): edge-on luminous halo bisected by a crisp dark dust lane on the far sky.
   {
@@ -1540,16 +1542,44 @@ void main() {
     vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
     vec3 v = cross(c, u);
     vec2 p = vec2(dot(d, u), dot(d, v));
-    vec2 q = vec2(p.x, p.y * 5.5);
+    vec2 q = vec2(p.x, p.y * 5.2);
     float mask = smoothstep(-0.2, 0.2, dot(d, c));
-    float halo = exp(-dot(p, p) * 240.0) * 0.22 + exp(-dot(q, q) * 180.0) * 0.48;
-    float dustLane = 1.0 - 0.78 * exp(-p.y * p.y * 12000.0) * smoothstep(0.16, 0.04, abs(p.x));
+    float halo = exp(-dot(p, p) * 200.0) * 0.30 + exp(-dot(q, q) * 150.0) * 0.65;
+    float dustLane = 1.0 - 0.82 * exp(-p.y * p.y * 11000.0) * smoothstep(0.18, 0.04, abs(p.x));
     col += mask * vec3(1.0, 0.93, 0.80) * halo * dustLane;
   }
 
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
+
+/** Real deep-space galaxies rendered in SKY_FRAG and hoverable by pointer ray direction. */
+const GALAXIES = [
+  {
+    id: 'gal:m31',
+    dir: new THREE.Vector3(-0.56, -0.44, -0.7).normalize(),
+    title: 'Andromeda (M31)',
+    subtitle: '2.5M LY · Spiral Galaxy',
+    badge: 'G',
+    accent: '#93c5fd',
+  },
+  {
+    id: 'gal:m51',
+    dir: new THREE.Vector3(0.58, -0.4, -0.71).normalize(),
+    title: 'Whirlpool (M51)',
+    subtitle: '31M LY · Interacting Spiral',
+    badge: 'G',
+    accent: '#a5b4fc',
+  },
+  {
+    id: 'gal:m104',
+    dir: new THREE.Vector3(0.18, -0.36, 0.91).normalize(),
+    title: 'Sombrero (M104)',
+    subtitle: '31M LY · Edge-On Galaxy',
+    badge: 'G',
+    accent: '#fde68a',
+  },
+];
 
 export class OrbitalScene {
   private readonly renderer: THREE.WebGLRenderer;
@@ -1848,6 +1878,19 @@ export class OrbitalScene {
     this.insideFields.clear();
     this.preview.visible = false;
     this.selectPart(null);
+    // Liftoff exhaust steam plume billowing off the coastal pad.
+    const padPos = v3(this.level.launch.x, 0.1, this.level.launch.z);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
+      const sp = 0.6 + Math.random() * 1.1;
+      this.puffs.emit(
+        padPos,
+        this.tmpB.set(Math.cos(a) * sp, (Math.random() - 0.3) * 0.8, Math.sin(a) * sp),
+        this.tmpC.set(i % 3 === 0 ? 0xfde68a : 0xf5f4f0),
+        0.55 + Math.random() * 0.4,
+        0.45 + Math.random() * 0.35,
+      );
+    }
     sfx.playLaunch();
     return this.result;
   }
@@ -2960,6 +3003,20 @@ export class OrbitalScene {
         wz: 0,
         data: { title: name, subtitle, badge: name.charAt(0).toUpperCase(), accent: hexOf(biomeOf(this.level.biome).colors.planet) },
       };
+    }
+    // 7. Deep-space spiral galaxy easter eggs (match ray direction against sky dome galaxies)
+    const rayDir = this.raycaster.ray.direction;
+    for (const g of GALAXIES) {
+      if (rayDir.dot(g.dir) > 0.985) {
+        const gp = this.camera.position.clone().addScaledVector(g.dir, 60);
+        return {
+          id: g.id,
+          wx: gp.x,
+          wy: gp.y,
+          wz: gp.z,
+          data: { title: g.title, subtitle: g.subtitle, badge: g.badge, accent: g.accent },
+        };
+      }
     }
     return null;
   }
