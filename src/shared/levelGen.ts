@@ -55,8 +55,21 @@ export const BIOMES: readonly Biome[] = [
   },
 ];
 
-/** Synthetic probe callsigns for seeded wrecks, so they never pass for real Redditors. */
-const PROBE_NAMES = Array.from({ length: 12 }, (_, i) => `Probe-${String(i + 1).padStart(2, '0')}`);
+/** Historic derelict space probes for seeded wrecks (clearly distinct from real Redditors). */
+const PROBE_NAMES = [
+  'Vanguard 1',
+  'Aryabhata',
+  'Sputnik 1',
+  'Mariner 4',
+  'Pioneer 10',
+  'Luna 2',
+  'Chandrayaan-1',
+  'Cassini',
+  'Rosetta',
+  'Philae',
+  'Galileo',
+  'Ulysses',
+];
 
 export interface DayPlan {
   theme: LevelTheme;
