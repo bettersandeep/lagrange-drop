@@ -69,9 +69,9 @@ for (let d = 0; d < DAYS; d++) {
   }
   assert.ok(unassistedSafe(level), `${dayKey}: unassistedSafe failed`);
 
-  // Starter wrecks are clearly synthetic probes, never fake Redditors.
+  // Starter wrecks are historic space probes (clearly distinct from real Redditors).
   assert.ok(
-    level.debris.every((s, i) => s.isStarter === true && s.user === `Probe-${String(i + 1).padStart(2, '0')}`),
+    level.debris.every((s) => s.isStarter === true && s.user.length > 0 && !s.user.startsWith('u/')),
     `${dayKey}: starter debris names`,
   );
   assert.equal(level.debris.length, 12, `${dayKey}: expected 12 starter debris`);
