@@ -1825,8 +1825,8 @@ export class OrbitalScene {
   private meteorLife = 0;
   private readonly meteorPos = new THREE.Vector3();
   private readonly meteorVel = new THREE.Vector3();
-  // Ghost trail of the previous failed attempt so players can iterate with precision.
-  private lastTrail: THREE.Line | null = null;
+  // Up to 3 fading Ghost Trails of previous failed attempts so players see convergence.
+  private lastTrails: THREE.Line[] = [];
   private telemetryAccum = 0;
 
   // Level-dependent views.
@@ -2106,16 +2106,20 @@ export class OrbitalScene {
     this.slowMo = 0;
     this.resetBoosters();
     this.insideFields.clear();
-    // Pre-scan flight path for close asteroid near-misses (< 0.42u clearance) so the Flight Director
-    // can punch in with 0.35x slow-mo and a callout!
+    // Pre-scan flight path for genuine asteroid near-misses (< 0.42u clearance),
+    // skipping any asteroid the rocket actually crashed into and the final 12 steps of a crash!
     this.nearMisses = [];
     const path = this.result.path;
     const totalPts = path.length / 2;
+    const endLimit = this.result.outcome === 'crashed' ? Math.max(15, totalPts - 12) : totalPts;
     for (let ai = 0; ai < this.level.asteroids.length; ai++) {
       const a = this.level.asteroids[ai]!;
+      if (this.result.outcome === 'crashed' && Math.hypot(this.result.end.x - a.x, this.result.end.z - a.z) < a.radius + 0.45) {
+        continue;
+      }
       let bestStep = -1;
       let bestClear = 0.42;
-      for (let i = 15; i < totalPts; i++) {
+      for (let i = 15; i < endLimit; i++) {
         const cl = Math.hypot(path[2 * i]! - a.x, path[2 * i + 1]! - a.z) - a.radius;
         if (cl > 0.04 && cl < bestClear) {
           bestClear = cl;
@@ -2130,7 +2134,7 @@ export class OrbitalScene {
     sfx.resetOrbitMelody();
     this.preview.visible = false;
     if (this.ghostGroup) this.ghostGroup.visible = false;
-    if (this.lastTrail) this.lastTrail.visible = false;
+    for (const l of this.lastTrails) l.visible = false;
     this.telemetryAccum = 0;
     this.selectPart(null);
     // Liftoff exhaust steam plume billowing off the coastal pad.
@@ -2163,7 +2167,7 @@ export class OrbitalScene {
     this.dockRing.visible = false;
     this.fitCamera();
     this.cb.onTelemetry?.(null);
-    if (this.lastTrail) this.lastTrail.visible = !this.splash;
+    for (const l of this.lastTrails) l.visible = !this.splash;
     this.exhaust.clear();
     this.setPlanetSpin(0);
     this.placeRocketOnPad();
@@ -2181,13 +2185,13 @@ export class OrbitalScene {
       this.drag = { kind: 'none' };
       this.preview.visible = false;
       if (this.ghostGroup) this.ghostGroup.visible = false;
-      if (this.lastTrail) this.lastTrail.visible = false;
+      for (const l of this.lastTrails) l.visible = false;
       this.cb.onTelemetry?.(null);
     } else if (this.mode === 'build') {
       this.setPlanetSpin(0);
       this.placeRocketOnPad();
       this.preview.visible = true;
-      if (this.lastTrail) this.lastTrail.visible = true;
+      for (const l of this.lastTrails) l.visible = true;
       this.updatePreview();
     }
     this.fitCamera();
@@ -2803,12 +2807,14 @@ export class OrbitalScene {
     this.playStep = Math.min(this.playStep + dt * HZ * timeScale, res.steps);
     const step = this.playStep;
 
-    // Trigger Flight Director asteroid near-miss slow-mo punch-in.
+    // Trigger Flight Director asteroid near-miss slow-mo punch-in (respects reduced motion).
     for (const nm of this.nearMisses) {
       if (!nm.fired && step >= nm.step) {
         nm.fired = true;
-        this.slowMo = 0.42;
-        this.shake = Math.max(this.shake, 0.14);
+        if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+          this.slowMo = 0.42;
+          this.shake = Math.max(this.shake, 0.14);
+        }
         sfx.playNearMiss();
         this.cb.onFlightCallout?.(nm.label);
       }
@@ -2875,15 +2881,15 @@ export class OrbitalScene {
   }
 
   private clearLastTrail(): void {
-    if (!this.lastTrail) return;
-    this.scene.remove(this.lastTrail);
-    this.lastTrail.geometry.dispose();
-    (this.lastTrail.material as THREE.Material).dispose();
-    this.lastTrail = null;
+    for (const l of this.lastTrails) {
+      this.scene.remove(l);
+      l.geometry.dispose();
+      (l.material as THREE.Material).dispose();
+    }
+    this.lastTrails = [];
   }
 
   private saveLastTrail(path: readonly number[]): void {
-    this.clearLastTrail();
     if (path.length < 4) return;
     const stride = Math.max(1, Math.floor(path.length / 2 / 180));
     const pts: THREE.Vector3[] = [];
@@ -2894,12 +2900,23 @@ export class OrbitalScene {
     pts.push(new THREE.Vector3(path[2 * last]!, 0.035, path[2 * last + 1]!));
     const line = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineDashedMaterial({ color: 0xffa67a, transparent: true, opacity: 0.34, dashSize: 0.28, gapSize: 0.22, depthWrite: false }),
+      new THREE.LineDashedMaterial({ color: 0xffa67a, transparent: true, opacity: 0.42, dashSize: 0.28, gapSize: 0.22, depthWrite: false }),
     );
     line.computeLineDistances();
     line.visible = false; // Appears as soon as the player resets to build mode.
     this.scene.add(line);
-    this.lastTrail = line;
+    this.lastTrails.push(line);
+    while (this.lastTrails.length > 3) {
+      const old = this.lastTrails.shift()!;
+      this.scene.remove(old);
+      old.geometry.dispose();
+      (old.material as THREE.Material).dispose();
+    }
+    const opacities = [0.42, 0.24, 0.12];
+    const n = this.lastTrails.length;
+    for (let i = 0; i < n; i++) {
+      (this.lastTrails[n - 1 - i]!.material as THREE.LineDashedMaterial).opacity = opacities[i] ?? 0.12;
+    }
   }
 
   private finishFlight(): void {

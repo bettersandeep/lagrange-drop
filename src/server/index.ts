@@ -203,7 +203,7 @@ async function appendAttempt(scope: string, username: string, row: AttemptRow): 
     rows = [];
   }
   rows = [...rows, row].slice(-6);
-  await redis.set(key, JSON.stringify(rows));
+  await redis.set(key, JSON.stringify(rows), { expiration: new Date(Date.now() + 14 * DAY_SEC * 1000) });
 }
 
 async function topScores(scope: string): Promise<LeaderboardEntry[]> {
@@ -281,7 +281,7 @@ app.get('/api/init', async (c) => {
   const scope = await currentScope();
   const username = context.username ?? null;
   const lb = lbKey(scope.key);
-  const [leaderboard, debris, stats, user, userScore, zRank, zCard] = await Promise.all([
+  const [leaderboard, debris, stats, user, userScore, zRank, zCard, rawAtt] = await Promise.all([
     topScores(scope.key),
     communityDebris(scope),
     redis.hGet(statsKey(scope.key), 'deliveries'),
@@ -289,7 +289,14 @@ app.get('/api/init', async (c) => {
     username ? redis.zScore(lb, username) : Promise.resolve(undefined),
     username ? redis.zRank(lb, username) : Promise.resolve(undefined),
     username ? redis.zCard(lb) : Promise.resolve(0),
+    username ? redis.get(attKey(scope.key, username)) : Promise.resolve(undefined),
   ]);
+  let userAttempts: AttemptRow[] = [];
+  try {
+    if (rawAtt) userAttempts = JSON.parse(rawAtt) as AttemptRow[];
+  } catch {
+    userAttempts = [];
+  }
   return c.json<InitResponse>({
     level: scope.level,
     scope: scope.key,
@@ -297,6 +304,7 @@ app.get('/api/init', async (c) => {
     username,
     userStreak: liveStreak(user),
     userAssists: Number(user.assists ?? 0),
+    userAttempts,
     userBest: userScore ?? null,
     userRank: zRank === undefined ? null : zCard - zRank,
     leaderboard,
@@ -352,7 +360,10 @@ app.post('/api/score', async (c) => {
     ),
   );
   for (const owner of assistedOwners) {
-    await redis.hIncrBy(userKey(owner), 'assists', 1);
+    // Credit each wreck owner at most once per assisting pilot per puzzle (anti-farming guard).
+    if (await redis.hSetNX(`assist:${scope.key}:${owner}`, username, '1')) {
+      await redis.hIncrBy(userKey(owner), 'assists', 1);
+    }
   }
 
   const parBreaker = !scope.ugc && level.par > 0 && cost < level.par;
@@ -571,7 +582,7 @@ app.post('/api/comment', async (c) => {
     '',
     `Parts: ${partsLine || 'none'}`,
     ...(run.bonus ? ['', `Daily Bonus: ${run.bonusLabel} (+${run.bonus})`] : []),
-    ...(run.assistedBy?.length ? ['', `Ricochet assist: ${run.assistedBy.map((u) => `u/${u}`).join(', ')}`] : []),
+    ...(run.assistedBy?.length ? ['', `Ricochet assist: ${run.assistedBy.slice(0, 2).map((u) => `**${u}**`).join(', ')}`] : []),
     '',
     '^(Placements stay hidden so nobody gets spoiled. Can you beat it?)',
   ].join('\n');

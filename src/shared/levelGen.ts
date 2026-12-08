@@ -87,15 +87,15 @@ export interface DayPlan {
 export const WEEK: readonly DayPlan[] = [
   {
     theme: { id: 'tight-budget', label: 'Tight Budget', note: 'Four rocks and a thin wallet. Every dollar counts.', difficulty: 'Deep Space' },
-    bonus: { id: 'frugal-sun', label: 'Frugal Architect (<= $55M)', points: 100, maxCost: 55 },
-    budget: 70,
+    bonus: { id: 'frugal-sun', label: 'Frugal Architect', points: 100 },
+    budget: 75,
     asteroids: [4, 4],
     bannedParts: [],
     builds: [['ring', 'sail'], ['ring', 'nebula'], ['ring', 'buoy']],
   },
   {
     theme: { id: 'open-orbit', label: 'Open Orbit', note: 'All hardware online. One clean part can do it.', difficulty: 'Cadet' },
-    bonus: { id: 'one-part-mon', label: 'One-Part Ace (1 part)', points: 100, maxParts: 1 },
+    bonus: { id: 'one-part-mon', label: 'One-Part Ace', points: 100 },
     budget: 100,
     asteroids: [1, 2],
     bannedParts: [],
@@ -103,7 +103,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'solar-corridor', label: 'Solar Corridor', note: 'Pulsars offline. Ride the gates and the sails.', difficulty: 'Cadet' },
-    bonus: { id: 'one-part-tue', label: 'Single-Part Master (1 part)', points: 100, maxParts: 1 },
+    bonus: { id: 'one-part-tue', label: 'Precision Pilot', points: 100 },
     budget: 95,
     asteroids: [2, 2],
     bannedParts: ['repulsor'],
@@ -111,7 +111,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'gravity-slingshot', label: 'Gravity Slingshot', note: 'Ion Gates offline. Bend your orbit with gravity and sails.', difficulty: 'Director' },
-    bonus: { id: 'swift-wed', label: 'Gravity Dancer (<= 4.5s)', points: 100, maxTime: 4.5 },
+    bonus: { id: 'swift-wed', label: 'Gravity Dancer', points: 100 },
     budget: 85,
     asteroids: [3, 3],
     bannedParts: ['ring'],
@@ -119,8 +119,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'asteroid-gauntlet', label: 'Asteroid Gauntlet', note: 'Heavy rocks pull hard. Thread the gauntlet.', difficulty: 'Director' },
-    bonus: { id: 'express-thu', label: 'Express Transfer (<= 4.2s)', points: 100, maxTime: 4.2 },
-    anomaly: { kind: 'solar-wind', label: 'Solar Wind', note: 'Steady solar wind drifts all craft gently toward +X.', x: 0.45, z: -0.18 },
+    bonus: { id: 'express-thu', label: 'Express Transfer', points: 100 },
     budget: 85,
     asteroids: [3, 4],
     bannedParts: [],
@@ -128,8 +127,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'high-energy-capture', label: 'High-Energy Capture', note: 'Moonlets offline. Boost hard, then brake or push into the dock.', difficulty: 'Anomaly' },
-    bonus: { id: 'capture-fri', label: 'Speed Capture (<= 5.5s)', points: 100, maxTime: 5.5 },
-    anomaly: { kind: 'eclipse', label: 'Eclipse Shadow', note: 'Preview fades inside the planet shadow. Fly by instinct.' },
+    bonus: { id: 'capture-fri', label: 'Speed Capture', points: 100 },
     budget: 80,
     asteroids: [3, 3],
     bannedParts: ['buoy'],
@@ -137,14 +135,38 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'sail-and-pulsar', label: 'Sail & Pulsar', note: 'Ion Gates, Moonlets & Aerobrakes offline. Sails and pulsars only.', difficulty: 'Anomaly' },
-    bonus: { id: 'minimal-sat', label: 'Minimalist (<= $40M)', points: 100, maxCost: 40 },
-    anomaly: { kind: 'gravity-inversion', label: 'Inversion Ring', note: 'An outer violet band pushes craft gently outward.', x: 10.5, z: 13.5 },
+    bonus: { id: 'minimal-sat', label: 'Minimalist', points: 100 },
     budget: 80,
     asteroids: [3, 3],
     bannedParts: ['ring', 'buoy', 'nebula'],
     builds: [['repulsor'], ['sail'], ['repulsor', 'sail']],
   },
 ];
+
+/** Deterministic seeded anomaly so every week has fresh physics combinations (zero repeat monotony). */
+function seededAnomaly(seed: number, dayNumber: number): LevelAnomaly | undefined {
+  // Day 1 (Cadet intro) stays clean so new players learn pure gravity first; subsequent days rotate anomalies.
+  if (dayNumber <= 1) return undefined;
+  const rng = mulberry32(seed ^ 0x7f4a7c15);
+  const roll = int(rng, 4);
+  if (roll === 0) return undefined; // ~25% pure gravity days for contrast
+  if (roll === 1) {
+    const step = int(rng, ROT_STEPS);
+    const d = dir(step);
+    const mag = 0.42;
+    return {
+      kind: 'solar-wind',
+      label: 'Solar Wind',
+      note: `Steady solar wind drifts craft along ${String(step * 15).padStart(3, '0')}°.`,
+      x: Number((d.x * mag).toFixed(3)),
+      z: Number((d.z * mag).toFixed(3)),
+    };
+  }
+  if (roll === 2) {
+    return { kind: 'eclipse', label: 'Eclipse Shadow', note: 'Preview fades inside the planet shadow. Fly by instinct.' };
+  }
+  return { kind: 'gravity-inversion', label: 'Inversion Ring', note: 'An outer violet band pushes craft gently outward.', x: 10.5, z: 13.5 };
+}
 
 /** UTC day of week for a `YYYY-MM-DD` key. */
 export const weekdayOf = (dayKey: string) => new Date(dayKey).getUTCDay();
@@ -203,12 +225,30 @@ export const biomeOf = (id: BiomeId) => BIOMES.find((b) => b.id === id)!;
 /** Biomes rotate daily so consecutive days always look different. */
 export function generateDailyLevel(dayKey: string): GeneratedLevel {
   const dayNumber = dayNumberOf(dayKey);
+  const seed = seedOf(dayKey);
   const biome = BIOMES[(((dayNumber - 1) % BIOMES.length) + BIOMES.length) % BIOMES.length]!;
-  const plan = WEEK[weekdayOf(dayKey)]!;
-  const gen = generateLevel(seedOf(dayKey), { dayKey, dayNumber, biome }, plan);
+  const basePlan = WEEK[weekdayOf(dayKey)]!;
+  const anomaly = seededAnomaly(seed, dayNumber);
+  const plan: DayPlan = anomaly ? { ...basePlan, anomaly } : basePlan;
+  const gen = generateLevel(seed, { dayKey, dayNumber, biome }, plan);
   gen.level.theme = plan.theme;
-  gen.level.bonus = plan.bonus;
   gen.level.bannedParts = [...plan.bannedParts];
+  // Guarantee every daily bonus is 100% achievable by calibrating against the proven reference run.
+  const refRun = simulate(gen.level, gen.reference);
+  const refTime = Number((refRun.time + 0.6).toFixed(1));
+  const mode = dayNumber % 3;
+  if (mode === 0) {
+    gen.level.bonus = { id: `${plan.bonus.id}-${dayNumber}`, label: `${plan.bonus.label} (<= $${gen.level.par}M)`, points: 100, maxCost: gen.level.par };
+  } else if (mode === 1) {
+    gen.level.bonus = {
+      id: `${plan.bonus.id}-${dayNumber}`,
+      label: `${plan.bonus.label} (<= ${gen.reference.length} ${gen.reference.length === 1 ? 'part' : 'parts'})`,
+      points: 100,
+      maxParts: gen.reference.length,
+    };
+  } else {
+    gen.level.bonus = { id: `${plan.bonus.id}-${dayNumber}`, label: `${plan.bonus.label} (<= ${refTime}s)`, points: 100, maxTime: refTime };
+  }
   return gen;
 }
 

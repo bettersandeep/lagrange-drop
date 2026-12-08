@@ -10,7 +10,7 @@ export interface Circle extends Vec2 {
 export type PartKind = 'ring' | 'buoy' | 'sail' | 'repulsor' | 'nebula';
 
 export const PART_COSTS: Record<PartKind, number> = {
-  ring: 25,
+  ring: 35,
   buoy: 30,
   sail: 20,
   repulsor: 35,
@@ -153,6 +153,8 @@ export interface InitResponse {
   userStreak: number;
   /** How many Redditors have bounced off this player's wrecks to dock. */
   userAssists?: number;
+  /** Server-saved attempt history for this puzzle so Flight Log survives reloads. */
+  userAttempts?: AttemptRow[];
   /** Player's best score and 1-based rank on this puzzle, if already delivered. */
   userBest?: number | null;
   userRank?: number | null;

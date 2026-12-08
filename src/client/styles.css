@@ -348,6 +348,32 @@ svg {
   font-size: 13px;
   color: var(--stone);
 }
+.splash-meta {
+  margin-bottom: 6px;
+}
+.splash-anomaly {
+  color: #c4b5fd;
+}
+.splash-brass {
+  color: var(--brass);
+}
+.splash-ok {
+  color: var(--phosphor);
+}
+.win-badge {
+  align-self: center;
+  margin-top: 4px;
+}
+.flight-log {
+  margin: 6px 0 2px;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  font-family: var(--mono);
+  color: var(--ink);
+  background: var(--well);
+  overflow-x: auto;
+}
 .splash-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

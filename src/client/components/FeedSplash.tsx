@@ -27,27 +27,27 @@ export function FeedSplash({ init, onPlay }: Props) {
         <h1 className="splash-title">Lagrange Drop</h1>
         <p className="splash-sub">{theme?.note ?? 'Bend gravity. Deliver the parcel. Spend less than par.'}</p>
         {level.anomaly && (
-          <p className="splash-sub" style={{ color: '#c4b5fd', marginBottom: 6 }}>
+          <p className="splash-sub splash-meta splash-anomaly">
             Anomaly · {level.anomaly.label}: {level.anomaly.note}
           </p>
         )}
         {level.bonus && (
-          <p className="splash-sub" style={{ color: 'var(--brass)', marginBottom: 8 }}>
+          <p className="splash-sub splash-meta splash-brass">
             Daily Bonus (+{level.bonus.points}): {level.bonus.label}
           </p>
         )}
         {isArchive && (
-          <p className="splash-sub" style={{ color: 'var(--stone)', marginBottom: 8 }}>
+          <p className="splash-sub splash-meta">
             Archive Orbit · Daily streak counts on today&apos;s post
           </p>
         )}
         {init.userBest != null && (
-          <p className="splash-sub" style={{ color: 'var(--phosphor)', marginBottom: 8 }}>
+          <p className="splash-sub splash-meta splash-ok">
             Your best: {init.userBest.toLocaleString()} pts{init.userRank ? ` · Rank #${init.userRank}` : ''}
           </p>
         )}
         {(init.userAssists ?? 0) > 0 && (
-          <p className="splash-sub" style={{ color: 'var(--brass)', marginBottom: 10 }}>
+          <p className="splash-sub splash-meta splash-brass">
             Your wrecks assisted {init.userAssists} {init.userAssists === 1 ? 'pilot' : 'pilots'} into orbit
           </p>
         )}

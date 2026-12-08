@@ -25,6 +25,7 @@ interface Win {
   cost: number;
   time: number;
   breakdown: ScoreBreakdown;
+  bounces: number;
   bouncedWrecks: string[];
   attempts: AttemptRow[];
   kinds: Partial<Record<PartKind, number>>;
@@ -138,6 +139,7 @@ export function App() {
           scene.loadLevel(data.level);
           setInit(data);
           setCommunity(data.debris);
+          if (data.userAttempts?.length) setAttempts(data.userAttempts);
           setSplash(!api.isExpanded());
           unsubscribe = api.subscribeDebris(data.scope, (d) => setCommunity((c) => addUnique(c, d)));
         },
@@ -210,6 +212,9 @@ export function App() {
     const s = scene();
     s.loadLevel(level);
     s.setParts(keep);
+    undoStack.current = [];
+    redoStack.current = [];
+    lastPartsRef.current = keep;
     partCountRef.current = keep.length;
     setParts(keep);
     setSelected(null);
@@ -279,7 +284,7 @@ export function App() {
           .filter((x): x is string => x !== null),
       ),
     );
-    setWin({ cost, time: r.time, breakdown, bouncedWrecks, attempts: nextAttempts, kinds, response: null, error: null });
+    setWin({ cost, time: r.time, breakdown, bounces: r.bounces, bouncedWrecks, attempts: nextAttempts, kinds, response: null, error: null });
     api
       .submitScore({
         dateKey: level.dayKey,
@@ -310,8 +315,8 @@ export function App() {
 
   const enterBuilder = () => {
     if (!init) return;
-    // Custom courses have no daily theme and allow every part.
-    const { theme: _theme, bannedParts: _banned, ...daily } = structuredClone(init.level);
+    // Custom courses have no daily theme, anomaly, bonus, or hardware bans.
+    const { theme: _theme, anomaly: _anomaly, bonus: _bonus, bannedParts: _banned, ...daily } = structuredClone(init.level);
     const level: Level = { ...daily, id: 'ugc-draft', dayNumber: 0, debris: [], par: 0 };
     setWin(null);
     setBoard(false);
@@ -359,15 +364,17 @@ export function App() {
       setPhase('ended');
       const activeLevel = ugc?.level ?? init!.level;
       const flown = scene().getParts();
-      const row = buildAttemptRow(activeLevel, r);
-      const nextAttempts = [...attempts, row].slice(-6);
-      setAttempts(nextAttempts);
       if (ugc) {
         if (r.outcome === 'delivered') {
           setUgc({ ...ugc, proof: flown });
           setStatus('Delivered. Your course is verified solvable.');
         } else setStatus(`${autoCauseOfDeath(activeLevel, flown, r)}. Adjust parts and retry.`);
-      } else if (r.outcome === 'delivered') submitScore(r, nextAttempts);
+        return;
+      }
+      const row = buildAttemptRow(activeLevel, r);
+      const nextAttempts = [...attempts, row].slice(-6);
+      setAttempts(nextAttempts);
+      if (r.outcome === 'delivered') submitScore(r, nextAttempts);
       else {
         setStatus(`${autoCauseOfDeath(activeLevel, flown, r)}. Adjust parts and retry.`);
         dropDebris();
@@ -513,6 +520,7 @@ export function App() {
           cost={win.cost}
           time={win.time}
           breakdown={win.breakdown}
+          bounces={win.bounces}
           bouncedWrecks={win.bouncedWrecks}
           attempts={win.attempts}
           kinds={win.kinds}

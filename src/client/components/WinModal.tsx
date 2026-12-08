@@ -20,8 +20,14 @@ export function LeaderboardTable({ rows, me }: { rows: LeaderboardEntry[]; me: s
   );
 }
 
-const medalOf = (cost: number, par: number) =>
-  cost <= par ? { name: 'Gold', cls: 'gold' } : cost <= par + 20 ? { name: 'Silver', cls: 'silver' } : { name: 'Bronze', cls: 'bronze' };
+const medalOf = (cost: number, par: number, isUgc: boolean) =>
+  !isUgc && par > 0 && cost < par
+    ? { name: 'Par Breaker', cls: 'gold' }
+    : cost <= par
+      ? { name: 'Gold', cls: 'gold' }
+      : cost <= par + 20
+        ? { name: 'Silver', cls: 'silver' }
+        : { name: 'Bronze', cls: 'bronze' };
 
 interface Props {
   level: Level;
@@ -29,6 +35,8 @@ interface Props {
   time: number;
   /** Local estimate until the server's authoritative breakdown arrives. */
   breakdown: ScoreBreakdown;
+  /** Total debris bounces in the winning run (exact match with physics.ts style score). */
+  bounces?: number;
   /** Community wrecks or historic probes bounced off during this run. */
   bouncedWrecks?: string[];
   attempts?: AttemptRow[];
@@ -47,7 +55,7 @@ export function WinModal(p: Props) {
   const [comment, setComment] = useState<{ busy: boolean; res: CommentResponse | null }>({ busy: false, res: null });
   const [copied, setCopied] = useState(false);
   const b = p.response?.breakdown ?? p.breakdown;
-  const medal = medalOf(p.cost, p.level.par);
+  const medal = medalOf(p.cost, p.level.par, p.isUgc);
   const pending = !p.response && !p.error;
 
   const share = async () => {
@@ -120,36 +128,19 @@ export function WinModal(p: Props) {
           base {b.base} + saved {b.budgetSaved} + speed {b.speed} + style {b.style}
           {b.bonus ? ` + bonus ${b.bonus}` : ''}
         </div>
-        {(p.response?.parBreaker || (!p.isUgc && p.level.par > 0 && p.cost < p.level.par)) && (
-          <div className="badge ok" style={{ alignSelf: 'center', marginTop: 4 }}>
-            PAR BREAKER · Beat today&apos;s ${p.level.par}M par!
-          </div>
-        )}
         {b.bonus && b.bonusLabel && (
-          <div className="badge ok" style={{ alignSelf: 'center', marginTop: 4 }}>
+          <div className="badge ok win-badge">
             +{b.bonus} Daily Bonus · {b.bonusLabel}
           </div>
         )}
         {p.bouncedWrecks && p.bouncedWrecks.length > 0 && (
-          <div className="badge warn" style={{ alignSelf: 'center', marginTop: 4 }}>
-            Ricocheted off {p.bouncedWrecks.slice(0, 2).join(', ')} (+{Math.min(p.bouncedWrecks.length, 2) * 40} style)
+          <div className="badge warn win-badge">
+            Ricocheted off {p.bouncedWrecks.slice(0, 2).join(', ')} (+{Math.min(p.bounces ?? p.bouncedWrecks.length, 2) * 40} style)
           </div>
         )}
 
         {p.attempts && p.attempts.length > 0 && (
-          <pre
-            className="panel"
-            style={{
-              margin: '6px 0 2px',
-              padding: '8px 10px',
-              fontSize: 11,
-              lineHeight: 1.5,
-              fontFamily: 'var(--mono)',
-              color: 'var(--ink)',
-              background: 'var(--well)',
-              overflowX: 'auto',
-            }}
-          >
+          <pre className="panel flight-log">
             {p.attempts.slice(-5).map(formatAttemptRow).join('\n')}
           </pre>
         )}

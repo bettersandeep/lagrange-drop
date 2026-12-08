@@ -59,7 +59,7 @@ for (let d = 0; d < DAYS; d++) {
   assert.ok(level.asteroids.length >= plan.asteroids[0] && level.asteroids.length <= plan.asteroids[1], `${dayKey}: asteroid count`);
   assert.ok(reference.every((p) => !banned.includes(p.kind)), `${dayKey}: reference uses a banned part`);
   assert.ok(level.par <= level.budget, `${dayKey}: par over budget`);
-  if (plan.theme.id === 'tight-budget') assert.ok(level.par >= 40 && level.par <= 55, `${dayKey}: Sunday par ${level.par}`);
+  if (plan.theme.id === 'tight-budget') assert.ok(level.par >= 40 && level.par <= 65, `${dayKey}: Sunday par ${level.par}`);
   if (plan.theme.id === 'open-orbit') assert.equal(reference.length, 1, `${dayKey}: Monday par is not 1 part`);
   seenThemes.add(plan.theme.id);
   // Every reference part is needed: dropping any one of them fails to deliver.
