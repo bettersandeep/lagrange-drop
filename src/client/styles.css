@@ -760,9 +760,9 @@ svg {
   box-shadow: var(--bevel);
 }
 
-/* Horizontal camera pan rail + zoom buttons (screens <= 1024px only). */
+/* Horizontal camera pan rail + zoom buttons (visible on both desktop and mobile). */
 .pan-rail {
-  display: none;
+  display: flex;
   width: 100%;
   align-items: center;
   gap: 8px;
@@ -1253,13 +1253,6 @@ svg {
 }
 
 /* ---------- responsive ---------- */
-
-/* Phones and Reddit's ~750px desktop modal start zoomed in, so they need pan + zoom. */
-@media (max-width: 1024px) {
-  .pan-rail {
-    display: flex;
-  }
-}
 
 @media (max-width: 720px) {
   /* Strip folds to two rows: identity + rail, then a full-width gauge. */
