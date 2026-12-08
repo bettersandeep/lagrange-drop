@@ -89,6 +89,7 @@ export function App() {
   const [tutorial, setTutorial] = useState(false);
   const [tutorialShots, setTutorialShots] = useState<[string, string, string] | undefined>(undefined);
   const [pan, setPan] = useState(0);
+  const [telemetry, setTelemetry] = useState<{ time: number; speed: number } | null>(null);
 
   // The scene lives outside React: created once, never re-rendered. Its callbacks go through
   // `handlers`, which always points at the latest render's closures.
@@ -103,6 +104,7 @@ export function App() {
       },
       onSimEnd: (r) => handlers.current?.simEnd(r),
       onLevelEdit: (l) => handlers.current?.levelEdit(l),
+      onTelemetry: setTelemetry,
     });
     sceneRef.current = scene;
     scene.setSplashMode(true);
@@ -402,6 +404,7 @@ export function App() {
           showHint={!placedOnce}
           ugc={inUgc}
           pan={pan}
+          telemetry={telemetry}
           onPan={panTo}
           onZoom={(f) => scene().zoomBy(f)}
           onTool={pickTool}

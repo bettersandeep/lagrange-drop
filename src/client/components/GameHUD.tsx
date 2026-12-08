@@ -61,6 +61,7 @@ interface Props {
   showHint: boolean;
   ugc: boolean;
   pan: number;
+  telemetry: { time: number; speed: number } | null;
   onPan: (v: number) => void;
   /** Multiplies camera distance: < 1 zooms in. */
   onZoom: (factor: number) => void;
@@ -226,6 +227,11 @@ export function GameHUD(p: Props) {
           {!p.ugc && p.level.theme && (
             <span className="badge" style={{ color: 'var(--brass)' }} title={p.level.theme.note}>
               {p.level.theme.label}
+            </span>
+          )}
+          {p.phase === 'flying' && p.telemetry && (
+            <span className="badge" style={{ color: 'var(--signal)', fontVariantNumeric: 'tabular-nums' }} aria-live="off">
+              T+{p.telemetry.time.toFixed(1)}s · {p.telemetry.speed.toFixed(1)} km/s
             </span>
           )}
         </div>

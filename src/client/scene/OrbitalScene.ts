@@ -95,6 +95,8 @@ export interface OrbitalSceneCallbacks {
   onSelectPart?: (part: Part | null) => void;
   /** UGC mode only: fired after the player drags the launch pad, station, or an asteroid. */
   onLevelEdit?: (level: Level) => void;
+  /** Live mission timer & velocity during flight (null when not flying). */
+  onTelemetry?: (t: { time: number; speed: number } | null) => void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -111,6 +113,15 @@ const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const stepOf = (rad: number) => ((Math.round(rad / STEP_RAD) % 24) + 24) % 24;
 /** Only rings and sails have a heading the physics cares about. */
 const isAimable = (k: PartKind) => k === 'ring' || k === 'sail';
+
+/** Safe mobile haptic pulse (no-op on desktop or unsupported webviews). */
+const haptic = (pattern: number | number[]) => {
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    // Ignore in sandboxed webviews.
+  }
+};
 
 /** Position-keyed hash, so duplicated vertices of non-indexed geometry get identical jitter. */
 function hash3(x: number, y: number, z: number): number {
@@ -1802,6 +1813,9 @@ export class OrbitalScene {
   private meteorLife = 0;
   private readonly meteorPos = new THREE.Vector3();
   private readonly meteorVel = new THREE.Vector3();
+  // Ghost trail of the previous failed attempt so players can iterate with precision.
+  private lastTrail: THREE.Line | null = null;
+  private telemetryAccum = 0;
 
   // Level-dependent views.
   private planetPivot: THREE.Group | null = null;
@@ -1961,6 +1975,7 @@ export class OrbitalScene {
     this.debris = this.level.debris;
     this.parts = [];
     this.selectedId = null;
+    this.clearLastTrail();
     this.buildWorld();
     this.syncParts();
     this.syncDebris();
@@ -2037,6 +2052,7 @@ export class OrbitalScene {
     if (r === p.rot) return;
     p.rot = r;
     sfx.playRotate();
+    haptic(8);
     this.commitParts();
   }
 
@@ -2057,6 +2073,7 @@ export class OrbitalScene {
     this.parts = this.parts.filter((p) => p.id !== this.selectedId);
     this.selectPart(null);
     sfx.playDelete();
+    haptic(8);
     this.commitParts();
   }
 
@@ -2074,6 +2091,8 @@ export class OrbitalScene {
     this.insideFields.clear();
     this.preview.visible = false;
     if (this.ghostGroup) this.ghostGroup.visible = false;
+    if (this.lastTrail) this.lastTrail.visible = false;
+    this.telemetryAccum = 0;
     this.selectPart(null);
     // Liftoff exhaust steam plume billowing off the coastal pad.
     const padPos = v3(this.level.launch.x, 0.1, this.level.launch.z);
@@ -2089,6 +2108,7 @@ export class OrbitalScene {
       );
     }
     sfx.playLaunch();
+    haptic(18);
     return this.result;
   }
 
@@ -2100,6 +2120,8 @@ export class OrbitalScene {
     this.endFade = 0;
     this.dockWave = 0;
     this.dockRing.visible = false;
+    this.cb.onTelemetry?.(null);
+    if (this.lastTrail) this.lastTrail.visible = !this.splash;
     this.exhaust.clear();
     this.setPlanetSpin(0);
     this.placeRocketOnPad();
@@ -2117,10 +2139,13 @@ export class OrbitalScene {
       this.drag = { kind: 'none' };
       this.preview.visible = false;
       if (this.ghostGroup) this.ghostGroup.visible = false;
+      if (this.lastTrail) this.lastTrail.visible = false;
+      this.cb.onTelemetry?.(null);
     } else if (this.mode === 'build') {
       this.setPlanetSpin(0);
       this.placeRocketOnPad();
       this.preview.visible = true;
+      if (this.lastTrail) this.lastTrail.visible = true;
       this.updatePreview();
     }
     this.fitCamera();
@@ -2608,7 +2633,10 @@ export class OrbitalScene {
       default:
         break;
     }
-    if (e.type === 'ring' || e.type === 'sail' || e.type === 'debris') this.squash = 1;
+    if (e.type === 'ring' || e.type === 'sail' || e.type === 'debris') {
+      this.squash = 1;
+      haptic(10);
+    }
     const pv = e.ref ? this.partViews.get(e.ref) : undefined;
     if (pv) pv.pulse = 1;
     this.cb.onRocketEvent?.(e);
@@ -2656,6 +2684,14 @@ export class OrbitalScene {
     this.rocket.position.copy(this.rocketPos).addScaledVector(this.seatOffset, Math.max(0, 1 - step / SEAT_BLEND_STEPS));
     this.rocket.rotation.set(0, this.rocketYaw, 0);
 
+    // Throttled live flight telemetry (~15 Hz) for the Apollo-style mission readout.
+    this.telemetryAccum += dt;
+    if (this.telemetryAccum >= 0.065) {
+      this.telemetryAccum = 0;
+      const speed = Math.hypot(dx, dz) * (HZ / 2) * 0.72;
+      this.cb.onTelemetry?.({ time: step / HZ, speed });
+    }
+
     // Buoy/repulsor fields have no discrete physics event; announce entering their core.
     for (const p of this.parts) {
       if (p.kind !== 'buoy' && p.kind !== 'repulsor') continue;
@@ -2688,32 +2724,67 @@ export class OrbitalScene {
     }
   }
 
+  private clearLastTrail(): void {
+    if (!this.lastTrail) return;
+    this.scene.remove(this.lastTrail);
+    this.lastTrail.geometry.dispose();
+    (this.lastTrail.material as THREE.Material).dispose();
+    this.lastTrail = null;
+  }
+
+  private saveLastTrail(path: readonly number[]): void {
+    this.clearLastTrail();
+    if (path.length < 4) return;
+    const stride = Math.max(1, Math.floor(path.length / 2 / 180));
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < path.length / 2; i += stride) {
+      pts.push(new THREE.Vector3(path[2 * i]!, 0.035, path[2 * i + 1]!));
+    }
+    const last = path.length / 2 - 1;
+    pts.push(new THREE.Vector3(path[2 * last]!, 0.035, path[2 * last + 1]!));
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineDashedMaterial({ color: 0xffa67a, transparent: true, opacity: 0.34, dashSize: 0.28, gapSize: 0.22, depthWrite: false }),
+    );
+    line.computeLineDistances();
+    line.visible = false; // Appears as soon as the player resets to build mode.
+    this.scene.add(line);
+    this.lastTrail = line;
+  }
+
   private finishFlight(): void {
     const res = this.result!;
     this.mode = 'ended';
+    this.cb.onTelemetry?.(null);
     const p = this.rocketPos;
     if (res.outcome === 'delivered') {
+      this.clearLastTrail();
       for (let i = 0; i < 160; i++) {
         this.tmpB.randomDirection().multiplyScalar(3 + Math.random() * 5);
         this.tmpC.setHSL(0.1 + Math.random() * 0.06, 1, 0.5 + Math.random() * 0.3);
         this.sparks.emit(p, this.tmpB, this.tmpC, 0.9 + Math.random() * 0.8, 0.22 + Math.random() * 0.2);
       }
       sfx.playVictory();
-    } else if (res.outcome === 'crashed') {
-      this.rocket.visible = false;
-      this.shake = 0.7;
-      for (let i = 0; i < 40; i++) {
-        this.tmpB.randomDirection().multiplyScalar(0.8 + Math.random() * 2);
-        this.tmpB.y = Math.abs(this.tmpB.y);
-        this.tmpC.setHSL(0.08, 0.25, 0.75 + Math.random() * 0.2);
-        this.puffs.emit(p, this.tmpB, this.tmpC, 0.7 + Math.random() * 0.6, 0.5 + Math.random() * 0.4);
+      haptic([20, 40, 35]);
+    } else {
+      this.saveLastTrail(res.path);
+      if (res.outcome === 'crashed') {
+        this.rocket.visible = false;
+        this.shake = 0.7;
+        for (let i = 0; i < 40; i++) {
+          this.tmpB.randomDirection().multiplyScalar(0.8 + Math.random() * 2);
+          this.tmpB.y = Math.abs(this.tmpB.y);
+          this.tmpC.setHSL(0.08, 0.25, 0.75 + Math.random() * 0.2);
+          this.puffs.emit(p, this.tmpB, this.tmpC, 0.7 + Math.random() * 0.6, 0.5 + Math.random() * 0.4);
+        }
+        for (let i = 0; i < 40; i++) {
+          this.tmpB.randomDirection().multiplyScalar(2 + Math.random() * 4);
+          this.tmpC.setHSL(0.07, 1, 0.55);
+          this.sparks.emit(p, this.tmpB, this.tmpC, 0.4 + Math.random() * 0.3, 0.16);
+        }
+        sfx.playCrash();
+        haptic(45);
       }
-      for (let i = 0; i < 40; i++) {
-        this.tmpB.randomDirection().multiplyScalar(2 + Math.random() * 4);
-        this.tmpC.setHSL(0.07, 1, 0.55);
-        this.sparks.emit(p, this.tmpB, this.tmpC, 0.4 + Math.random() * 0.3, 0.16);
-      }
-      sfx.playCrash();
     }
     this.cb.onSimEnd?.(res);
   }
@@ -3210,6 +3281,7 @@ export class OrbitalScene {
     this.parts.push(part);
     this.selectPart(part.id);
     sfx.playPlace();
+    haptic(8);
     this.commitParts();
   }
 
