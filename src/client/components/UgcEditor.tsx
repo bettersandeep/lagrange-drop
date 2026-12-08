@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { BIOMES, biomeOf, generateLevel } from '../../shared/levelGen';
-import type { Level, PartKind, UgcPublishResponse, Vec2 } from '../../shared/types';
+import { ROT_STEPS } from '../../shared/physics';
+import { MAX_ASTEROIDS, TITLE_MAX, type Level, type PartKind, type UgcPublishResponse, type Vec2 } from '../../shared/types';
 import { Icon, UI_GLYPH } from './icons';
 
-const MAX_ASTEROIDS = 12;
-const TITLE_MAX = 60;
 const PART_CHIPS: { kind: PartKind; label: string }[] = [
   { kind: 'ring', label: 'Ion Gate' },
   { kind: 'buoy', label: 'Moonlet' },
@@ -135,18 +134,18 @@ export function UgcEditor({ level, verified, onLevel, onPublish, onOpen, onExit 
             <span>Launch heading</span>
             <button
               className="btn btn-small"
-              aria-label="Rotate heading -15°"
-              onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 23) % 24 } })}
+              aria-label="Rotate heading -5°"
+              onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + ROT_STEPS - 1) % ROT_STEPS } })}
             >
-              -15
+              -5
             </button>
-            <b>{String(level.launch.rot * 15).padStart(3, '0')}°</b>
+            <b>{String((level.launch.rot * 360) / ROT_STEPS).padStart(3, '0')}°</b>
             <button
               className="btn btn-small"
-              aria-label="Rotate heading +15°"
-              onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 1) % 24 } })}
+              aria-label="Rotate heading +5°"
+              onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 1) % ROT_STEPS } })}
             >
-              +15
+              +5
             </button>
           </div>
 

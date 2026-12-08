@@ -15,6 +15,7 @@ import {
   scoreRun,
   simulate,
   spinXZ,
+  validateBuild,
 } from '../src/shared/physics';
 import { dayKeyOf, int, mulberry32, range } from '../src/shared/prng';
 import type { Part, PartKind, SimResult } from '../src/shared/types';
@@ -109,7 +110,7 @@ for (let d = 0; d < DAYS; d++) {
   const hz = climb.path[n - 1]! - climb.path[n - 3]!;
   assert.ok((hx * lv.x + hz * lv.z) / Math.hypot(hx, hz) > 0.99, `${dayKey}: ascent did not pitch onto the heading`);
   // A heading straight down lifts off, pitches back, and must crash, never ghost through the planet.
-  const down = simulate({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 12) % 24 } }, []);
+  const down = simulate({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 36) % 72 } }, []);
   assert.ok(down.outcome === 'crashed', `${dayKey}: inward launch did not crash`);
   for (let i = 0; 2 * i < down.path.length; i++) {
     assert.ok(Math.hypot(down.path[2 * i]!, down.path[2 * i + 1]!) >= level.planet.radius, `${dayKey}: inward launch inside the planet`);
@@ -139,6 +140,15 @@ for (let d = 0; d < DAYS; d++) {
   // Bounce farming: style counts at most 2 debris bounces.
   const style = (bounces: number) => scoreRun(level, reference, { ...ref, bounces }).style;
   assert.ok(style(1) < style(2) && style(2) === style(3) && style(2) === style(50), `${dayKey}: bounce bonus not capped`);
+
+  // Server build validation: a clear spot passes; the station, overlaps, and duplicate ids do not.
+  const clearR = level.planet.radius + 0.8; // exactly on the editor's drag clamp
+  const allowed = KINDS.find((k) => !level.bannedParts?.includes(k))!;
+  const clear: Part = { id: 'a', kind: allowed, x: level.launch.x * (clearR / Math.hypot(level.launch.x, level.launch.z)), z: level.launch.z * (clearR / Math.hypot(level.launch.x, level.launch.z)), rot: 0 };
+  assert.equal(validateBuild(level, [clear]), null, `${dayKey}: clamped part failed validateBuild`);
+  assert.ok(validateBuild(level, [{ ...clear, x: level.station.x, z: level.station.z }]), `${dayKey}: part on the station passed`);
+  assert.ok(validateBuild(level, [clear, { ...clear, id: 'b' }]), `${dayKey}: overlapping parts passed`);
+  assert.ok(validateBuild(level, [clear, { ...clear, x: -clear.x, z: -clear.z }]), `${dayKey}: duplicate part ids passed`);
 
   // SOI cutoff: a rocket starting outside Earth's SOI feels no planet gravity, flies a straight line, and escapes.
   const soi = planetSoi(level.planet);
@@ -173,7 +183,7 @@ for (let d = 0; d < DAYS; d++) {
       kind: KINDS[int(rng, KINDS.length)]!,
       x: f === 0 ? 0 : f === 1 ? level.launch.x : range(rng, -level.bounds, level.bounds),
       z: f === 0 ? 0 : f === 1 ? level.launch.z : range(rng, -level.bounds, level.bounds),
-      rot: int(rng, 24),
+      rot: int(rng, 72),
     }));
     const r = simulate(level, parts);
     assert.ok(finite(r), `${dayKey}: NaN in fuzz run ${f}`);

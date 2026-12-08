@@ -1,15 +1,9 @@
 import type { AttemptRow, Level, Outcome, Part, PartKind, SimResult } from './types';
 
-export const PRESET_EPITAPHS = [
-  'Trust the math',
-  'Tell NASA I tried',
-  'Gravity is a social construct',
-  'Hold my coffee',
-  'Calculated risk',
-  'Skill issue',
-] as const;
+/** Display kilometres per world unit in telemetry, flight logs and near-miss callouts. */
+export const KM_PER_UNIT = 1.2;
 
-const PART_LABELS: Record<PartKind, string> = {
+export const PART_LABELS: Record<PartKind, string> = {
   ring: 'Ion Gate',
   buoy: 'Moonlet',
   sail: 'Solar Sail',
@@ -25,7 +19,7 @@ export function closestApproachKm(level: Level, path: readonly number[]): number
     const d = Math.hypot(path[i]! - st.x, path[i + 1]! - st.z);
     if (d < minD) minD = d;
   }
-  return Math.max(0, (minD - st.radius) * 1.2);
+  return Math.max(0, (minD - st.radius) * KM_PER_UNIT);
 }
 
 /** Builds a compact, spoiler-safe attempt telemetry row from a deterministic SimResult. */
@@ -35,7 +29,7 @@ export function buildAttemptRow(level: Level, result: SimResult): AttemptRow {
     return { squares: 5, outcome: 'delivered', bounced: result.bounces > 0, km: 0, time: Number(result.time.toFixed(2)) };
   }
   const startDist = Math.max(1, Math.hypot(level.launch.x - level.station.x, level.launch.z - level.station.z) - level.station.radius);
-  const ratio = Math.max(0, Math.min(0.92, 1 - km / (startDist * 1.2)));
+  const ratio = Math.max(0, Math.min(0.92, 1 - km / (startDist * KM_PER_UNIT)));
   const squares = Math.max(1, Math.min(4, Math.round(ratio * 5)));
   return { squares, outcome: result.outcome, bounced: result.bounces > 0, km, time: Number(result.time.toFixed(2)) };
 }

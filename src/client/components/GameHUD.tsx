@@ -15,7 +15,7 @@ export const PART_INFO: Record<PartKind, { name: string; short: string; tip: str
   nebula: { name: 'Aerobrake', short: 'Brake', tip: 'Dust cloud that slows the rocket while it passes through', aim: false, cue: 'Drag to move · Dust slows rocket' },
 };
 const KINDS = Object.keys(PART_INFO) as PartKind[];
-const STEP_DEG = 15;
+const STEP_DEG = 5;
 /** Pan values this close to zero snap to center, like a detent. */
 const PAN_DETENT = 0.05;
 
@@ -121,8 +121,8 @@ function Inspector({ part, onRotate, onAngle, onDelete }: { part: Part; onRotate
           <span className="insp-deg" aria-live="polite">
             {pad3(deg)}°
           </span>
-          <button className="btn btn-small" onClick={() => onRotate(-1)} title="Rotate -15° (Q / Left)">
-            -15
+          <button className="btn btn-small" onClick={() => onRotate(-1)} title="Rotate -5° (Q / Left)">
+            -5
           </button>
           <input
             className="range"
@@ -134,8 +134,8 @@ function Inspector({ part, onRotate, onAngle, onDelete }: { part: Part; onRotate
             onChange={(e) => onAngle(Number(e.target.value))}
             aria-label="Aim angle"
           />
-          <button className="btn btn-small" onClick={() => onRotate(1)} title="Rotate +15° (E / Right)">
-            +15
+          <button className="btn btn-small" onClick={() => onRotate(1)} title="Rotate +5° (E / Right)">
+            +5
           </button>
         </>
       ) : (

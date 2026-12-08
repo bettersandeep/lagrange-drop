@@ -17,7 +17,7 @@ export const PART_COSTS: Record<PartKind, number> = {
   nebula: 15,
 };
 
-/** `rot` is an integer step of 15 degrees (0..23) on the XZ plane; see `dir()` in physics.ts. */
+/** `rot` is an integer step of 5 degrees (0..71) on the XZ plane; see `dir()` in physics.ts. */
 export interface Part extends Vec2 {
   id: string;
   kind: PartKind;
@@ -37,7 +37,7 @@ export interface Debris extends Vec2 {
   avatarUrl?: string;
   /** Seeded probe wreck from the level generator, not a real player's crash. */
   isStarter?: boolean;
-  /** Auto-written cause of death or moderated preset epitaph. */
+  /** Auto-written cause of death (`autoCauseOfDeath`). */
   epitaph?: string;
 }
 
@@ -133,6 +133,13 @@ export interface SimResult {
 
 // ---- HTTP API (src/server/index.ts) ----
 
+/** Most parts a build may hold. */
+export const MAX_PARTS = 12;
+/** Most asteroids a custom course may hold. */
+export const MAX_ASTEROIDS = 12;
+/** Longest custom course title. */
+export const TITLE_MAX = 60;
+
 export interface CommunityDebris extends Debris {
   createdAt: number;
 }
@@ -169,12 +176,8 @@ export interface ScoreRequest {
   dateKey: string;
   postId: string;
   parts: Part[];
-  score: number;
   budgetUsed: number;
-  timeSec: number;
   delivered: boolean;
-  /** Planet rotation at lift-off in [0, 2*PI), quantized by `normalizeSpin`. Default 0. */
-  launchSpin?: number;
 }
 
 export interface ScoreResponse {
@@ -194,10 +197,6 @@ export interface DebrisRequest {
   dateKey: string;
   postId: string;
   parts: Part[];
-  /** Same meaning as `ScoreRequest.launchSpin`. Default 0. */
-  launchSpin?: number;
-  /** Optional moderated preset epitaph. */
-  epitaph?: string;
 }
 
 export interface DebrisMessage {

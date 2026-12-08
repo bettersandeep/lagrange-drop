@@ -1,3 +1,5 @@
+import type { BiomeId } from '../../shared/types';
+
 // Zero-asset procedural sound effects on the Web Audio API.
 // The AudioContext is created lazily and resumed on the first user gesture (autoplay policy).
 
@@ -29,9 +31,24 @@ function audio(): { ctx: AudioContext; out: GainNode } | null {
  */
 export function unlockAudio(): void {
   const unlock = () => {
-    audio();
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('keydown', unlock);
+    const a = audio();
+    if (!a) return;
+    // Music started before this gesture was scheduled on a suspended (frozen) clock, so it stays
+    // silent. Once the browser really unlocks the context, re-sync the scheduler and fade it in.
+    a.ctx
+      .resume()
+      .then(() => {
+        if (!musicOn || !timer || !music || !ctx) return;
+        const now = ctx.currentTime;
+        nextTime = now + 0.05;
+        const g = music.gain.gain;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        g.linearRampToValueAtTime(MUSIC_GAIN, now + 0.8);
+      })
+      .catch(() => undefined);
   };
   window.addEventListener('pointerdown', unlock);
   window.addEventListener('keydown', unlock);
@@ -130,9 +147,10 @@ export function resetOrbitMelody(): void {
   orbitStep = 0;
 }
 
-/** Plays the next ascending pentatonic bell note for Musical Orbits. */
+/** Plays the next ascending pentatonic bell note for Musical Orbits (transposed to active planet key). */
 function nextOrbitNote(gain = 0.14): void {
-  const n = ORBIT_SCALE[Math.min(orbitStep++, ORBIT_SCALE.length - 1)]!;
+  const tr = BIOME_MUSIC[activeBiome].transpose;
+  const n = ORBIT_SCALE[Math.min(orbitStep++, ORBIT_SCALE.length - 1)]! + tr;
   tone({ type: 'triangle', freq: midi(n), dur: 0.34, gain });
   tone({ type: 'sine', freq: midi(n + 12), dur: 0.22, gain: gain * 0.35, at: 0.01 });
 }
@@ -248,18 +266,102 @@ export function playVictory(): void {
 
 const MUSIC_KEY = 'oa_music_v1';
 const MUSIC_GAIN = 0.55;
-const STEP = 60 / 76 / 4; // 16th note at 76 BPM.
 const LOOKAHEAD = 0.15;
-const SWING = STEP * 0.3;
 
-/** [bass root, voicing A, voicing B] for Fmaj7 - Em7 - Dm9 - Cmaj7. */
-const PROGRESSION: [number, number[], number[]][] = [
-  [41, [53, 57, 60, 64], [57, 60, 64, 67]],
-  [40, [52, 55, 59, 62], [55, 59, 62, 66]],
-  [38, [50, 53, 57, 60, 64], [53, 57, 60, 64, 67]],
-  [36, [48, 52, 55, 59], [52, 55, 59, 62]],
-];
+interface BiomeSoundscape {
+  bpm: number;
+  transpose: number;
+  chimeChance: number;
+  cutoff: number;
+  /** [bass root, voicing A, voicing B] per bar (4-bar loop). */
+  prog: [number, number[], number[]][];
+}
+
+const BIOME_MUSIC: Record<BiomeId, BiomeSoundscape> = {
+  // Earth: warm 76 BPM C-major Rhodes space-lofi
+  meadow: {
+    bpm: 76,
+    transpose: 0,
+    chimeChance: 0.05,
+    cutoff: 2000,
+    prog: [
+      [41, [53, 57, 60, 64], [57, 60, 64, 67]],
+      [40, [52, 55, 59, 62], [55, 59, 62, 66]],
+      [38, [50, 53, 57, 60, 64], [53, 57, 60, 64, 67]],
+      [36, [48, 52, 55, 59], [52, 55, 59, 62]],
+    ],
+  },
+  // Europa: slower 68 BPM icy A-minor ambient pad
+  glacier: {
+    bpm: 68,
+    transpose: -3,
+    chimeChance: 0,
+    cutoff: 2200,
+    prog: [
+      [45, [57, 60, 64, 67, 71], [60, 64, 67, 71]],
+      [41, [53, 57, 60, 64], [57, 60, 64, 69]],
+      [43, [55, 59, 62, 64], [59, 62, 64, 67]],
+      [40, [52, 55, 59, 62], [55, 59, 62, 64]],
+    ],
+  },
+  // Kepler-22b: breezy 82 BPM G-major ocean-bossa groove
+  coral: {
+    bpm: 82,
+    transpose: 7,
+    chimeChance: 0.07,
+    cutoff: 2300,
+    prog: [
+      [48, [60, 64, 67, 71], [64, 67, 71, 74]],
+      [47, [59, 62, 66, 69], [62, 66, 69, 71]],
+      [45, [57, 60, 64, 67, 71], [60, 64, 67, 71]],
+      [43, [55, 59, 62, 66], [59, 62, 66, 69]],
+    ],
+  },
+  // Io: driving 88 BPM D-minor volcanic synth pulse
+  ember: {
+    bpm: 88,
+    transpose: 2,
+    chimeChance: 0.04,
+    cutoff: 1700,
+    prog: [
+      [38, [50, 53, 57, 60, 64], [53, 57, 60, 64]],
+      [34, [46, 50, 53, 57], [50, 53, 57, 60]],
+      [43, [55, 58, 62, 65], [58, 62, 65, 67]],
+      [45, [57, 62, 64, 67], [57, 61, 64, 67]],
+    ],
+  },
+  // Enceladus: dreamy 72 BPM Eb-major cryo-plume lullaby
+  candy: {
+    bpm: 72,
+    transpose: 3,
+    chimeChance: 0,
+    cutoff: 2100,
+    prog: [
+      [44, [56, 60, 63, 67], [60, 63, 67, 70]],
+      [43, [55, 58, 62, 65], [58, 62, 65, 67]],
+      [41, [53, 56, 60, 63, 67], [56, 60, 63, 67]],
+      [39, [51, 55, 58, 62], [55, 58, 62, 65]],
+    ],
+  },
+};
 const PENTATONIC = [84, 86, 88, 91, 93, 96];
+let activeBiome: BiomeId = 'meadow';
+
+/** Switches the procedural soundtrack's key, tempo & timbre with a clean crossfade so keys never clash. */
+export function setMusicBiome(biome: BiomeId): void {
+  if (biome === activeBiome) return;
+  activeBiome = biome;
+  if (ctx && music && timer) {
+    const now = ctx.currentTime;
+    const g = music.gain.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0.0001, now + 0.16);
+    g.linearRampToValueAtTime(MUSIC_GAIN, now + 0.65);
+    step = 0;
+    nextTime = now + 0.2;
+  }
+}
 
 let musicOn = (() => {
   try {
@@ -268,7 +370,7 @@ let musicOn = (() => {
     return true;
   }
 })();
-let music: { bus: GainNode; send: GainNode; gain: GainNode } | null = null;
+let music: { ctx: AudioContext; bus: GainNode; send: GainNode; gain: GainNode } | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let nextTime = 0;
 let step = 0;
@@ -277,7 +379,7 @@ let step = 0;
 function musicBus() {
   const a = audio();
   if (!a) return null;
-  if (music) return { ...music, ctx: a.ctx };
+  if (music) return music;
   const c = a.ctx;
   const bus = c.createGain();
   const send = c.createGain();
@@ -305,15 +407,15 @@ function musicBus() {
   dr.connect(merge, 0, 1);
   merge.connect(warm);
 
-  music = { bus, send, gain };
-  return { ...music, ctx: c };
+  music = { ctx: c, bus, send, gain };
+  return music;
 }
 
 /** Electric-piano chord: detuned sine + triangle pairs through a closing lowpass, with a slow wobble. */
-function rhodes(c: AudioContext, notes: number[], t0: number, dur: number, bus: AudioNode, send: AudioNode): void {
+function rhodes(c: AudioContext, notes: number[], t0: number, dur: number, bus: AudioNode, send: AudioNode, cutoff = 2000): void {
   const f = c.createBiquadFilter();
   f.type = 'lowpass';
-  f.frequency.setValueAtTime(2000, t0);
+  f.frequency.setValueAtTime(cutoff, t0);
   f.frequency.exponentialRampToValueAtTime(600, t0 + dur);
   const env = c.createGain();
   env.gain.setValueAtTime(0.0001, t0);
@@ -352,24 +454,27 @@ function rhodes(c: AudioContext, notes: number[], t0: number, dur: number, bus: 
 
 function scheduleStep(c: AudioContext, t: number, s: number, bus: AudioNode, send: AudioNode): void {
   if (muted) return;
+  const bm = BIOME_MUSIC[activeBiome];
+  const stepSec = 60 / bm.bpm / 4;
+  const swingSec = stepSec * 0.3;
   const beat = s % 16;
   const bar = Math.floor(s / 16);
-  const [root, a, b] = PROGRESSION[bar % 4]!;
+  const [root, a, b] = bm.prog[bar % 4]!;
   const variant = Math.floor(bar / 8) % 2; // new voicing every 2 loops
   const at = t - c.currentTime;
-  const swung = beat % 4 === 2 ? at + SWING : at;
+  const swung = beat % 4 === 2 ? at + swingSec : at;
 
-  if (beat === 0) rhodes(c, variant ? b : a, t, STEP * 16 * 1.05, bus, send);
-  if (beat === 0 || beat === 10) tone({ freq: midi(root), at, dur: STEP * 6, gain: 0.16, attack: 0.04, dest: bus });
+  if (beat === 0) rhodes(c, variant ? b : a, t, stepSec * 16 * 1.05, bus, send, bm.cutoff);
+  if (beat === 0 || beat === 10) tone({ freq: midi(root), at, dur: stepSec * 6, gain: 0.16, attack: 0.04, dest: bus });
 
   // Muffled kick, brushed snare, quiet ticks.
   if (beat === 0 || beat === 7 || beat === 10) tone({ freq: 110, freqEnd: 45, at, dur: 0.32, gain: beat === 7 ? 0.1 : 0.18, dest: bus });
   if (beat === 4 || beat === 12) noise({ at, dur: 0.22, gain: 0.045, filter: 'bandpass', freq: 1700, freqEnd: 900, q: 0.7, attack: 0.01, dest: bus });
   if (beat % 2 === 0) noise({ at: swung, dur: 0.05, gain: beat % 4 === 0 ? 0.012 : 0.008, filter: 'highpass', freq: 5000, dest: bus });
 
-  // Sparse starlight chimes into the delay.
-  if (beat % 2 === 0 && Math.random() < 0.05) {
-    const n = PENTATONIC[Math.floor(Math.random() * PENTATONIC.length)]!;
+  // Sparse starlight chimes into the delay (transposed to the active planet's key).
+  if (beat % 2 === 0 && Math.random() < bm.chimeChance) {
+    const n = PENTATONIC[Math.floor(Math.random() * PENTATONIC.length)]! + bm.transpose;
     tone({ freq: midi(n), at: swung, dur: 1.6, gain: 0.025, dest: send });
     tone({ freq: midi(n), at: swung, dur: 1.2, gain: 0.02, dest: bus });
     tone({ freq: midi(n) * 2.76, at: swung, dur: 0.4, gain: 0.006, dest: send });
@@ -380,11 +485,12 @@ function tick(): void {
   const m = musicBus();
   if (!m) return;
   const now = m.ctx.currentTime;
+  const stepSec = 60 / BIOME_MUSIC[activeBiome].bpm / 4;
   // Throttled background tab: skip missed steps instead of firing them in a burst.
   if (nextTime < now) nextTime = now + 0.05;
   while (nextTime < now + LOOKAHEAD) {
     scheduleStep(m.ctx, nextTime, step++, m.bus, m.send);
-    nextTime += STEP;
+    nextTime += stepSec;
   }
 }
 
@@ -436,3 +542,6 @@ function duckMusic(): void {
   g.setValueAtTime(MUSIC_GAIN * 0.25, now + 1.4);
   g.linearRampToValueAtTime(MUSIC_GAIN, now + 3.5);
 }
+
+// Clean up any active scheduler interval during Vite HMR in local dev so loops never double up.
+(import.meta as { hot?: { dispose: (cb: () => void) => void } }).hot?.dispose(() => stopMusic());

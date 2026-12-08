@@ -1,5 +1,5 @@
 import { DEBRIS_RADIUS, HZ, LAUNCH_ALTITUDE, ROT_STEPS, dir, normalizeSpin, partsCost, sanitizeDebrisPos, simulate } from './physics';
-import { dayNumberOf, int, mulberry32, pick, range, seedOf, type Rng } from './prng';
+import { dayNumberOf, hashString, int, mulberry32, pick, range, seedOf, type Rng } from './prng';
 import type { BiomeId, Circle, DailyBonus, Debris, DebrisVariant, Level, LevelAnomaly, LevelTheme, Part, PartKind, Vec2 } from './types';
 
 export interface Biome {
@@ -157,7 +157,7 @@ function seededAnomaly(seed: number, dayNumber: number): LevelAnomaly | undefine
     return {
       kind: 'solar-wind',
       label: 'Solar Wind',
-      note: `Steady solar wind drifts craft along ${String(step * 15).padStart(3, '0')}°.`,
+      note: `Steady solar wind drifts craft along ${String(step * 5).padStart(3, '0')}°.`,
       x: Number((d.x * mag).toFixed(3)),
       z: Number((d.z * mag).toFixed(3)),
     };
@@ -179,9 +179,7 @@ export const DEBRIS_LIVERIES = [
 
 /** Deterministic debris look for a username, so a player's wreck looks the same everywhere. */
 export function debrisLivery(user: string): { variant: DebrisVariant; accent: string } {
-  let h = 2166136261; // FNV-1a
-  for (let i = 0; i < user.length; i++) h = Math.imul(h ^ user.charCodeAt(i), 16777619);
-  h >>>= 0;
+  const h = hashString(user);
   return { variant: (h % 4) as DebrisVariant, accent: DEBRIS_LIVERIES[(h >>> 2) % DEBRIS_LIVERIES.length]! };
 }
 
@@ -336,7 +334,7 @@ export function generateLevel(
     const theta = int(rng, ROT_STEPS);
     const launchR = planetR + LAUNCH_ALTITUDE;
     const ld = dir(theta);
-    const heading = (theta + 4 + int(rng, 2)) % ROT_STEPS;
+    const heading = (theta + 12 + int(rng, 4)) % ROT_STEPS;
     const speed = Math.sqrt(mu / launchR) * range(rng, 0.68, 0.78);
 
     const level: Level = {

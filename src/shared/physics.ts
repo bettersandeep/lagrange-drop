@@ -13,7 +13,10 @@ import {
 export const HZ = 120;
 export const DT = 1 / HZ;
 export const MAX_SPEED = 30; // 0.25 u/step, below the smallest collider radius, so no tunneling
-export const ROT_STEPS = 24;
+export const ROT_STEPS = 72;
+
+const TAU = 2 * Math.PI;
+const HALF_PI = Math.PI / 2;
 
 export const RING_HALF_WIDTH = 0.9;
 export const RING_BOOST = 3;
@@ -53,28 +56,11 @@ const SOI_FADE_START = 0.82;
 
 export const asteroidMu = (a: Circle) => a.radius * a.radius * ASTEROID_GRAVITY_SCALE;
 
-// Directions come from exact sqrt constants, not Math.sin/cos, whose results may differ across JS
-// engines. This keeps client and server simulations bit-identical.
-const S2 = Math.sqrt(2);
-const S6 = Math.sqrt(6);
-const Q = [1, (S6 + S2) / 4, Math.sqrt(3) / 2, S2 / 2, 0.5, (S6 - S2) / 4, 0];
-
-/** Unit vector for a rotation step of 15 degrees. Step 0 = +X, step 6 = +Z. */
+/** Unit vector for a rotation step of 5 degrees (0..71). Step 0 = +X, step 18 = +Z. */
 export function dir(rot: number): Vec2 {
   const r = ((Math.round(rot) % ROT_STEPS) + ROT_STEPS) % ROT_STEPS;
-  const k = r % 6;
-  const c = Q[k]!;
-  const s = Q[6 - k]!;
-  switch (Math.floor(r / 6)) {
-    case 0:
-      return { x: c, z: s };
-    case 1:
-      return { x: -s, z: c };
-    case 2:
-      return { x: -c, z: -s };
-    default:
-      return { x: s, z: -c };
-  }
+  const [s, c] = sincos((r * TAU) / ROT_STEPS);
+  return { x: c, z: s };
 }
 
 // `**` may be approximated per engine; plain multiplication is exact IEEE.
@@ -82,6 +68,37 @@ const dist2 = (x: number, z: number, p: Vec2) => (x - p.x) * (x - p.x) + (z - p.
 
 export const partsCost = (parts: readonly Part[]) =>
   parts.reduce((sum, p) => sum + PART_COSTS[p.kind], 0);
+
+/** Minimum center distance between two placed parts. */
+export const MIN_PART_GAP = 0.6;
+/** Keep-out from the planet surface and the escape boundary (also the drag clamp). */
+export const PART_EDGE_MARGIN = 0.8;
+/** Slack for points the editor clamps exactly onto the planet or boundary margin. */
+const PLACE_EPS = 1e-6;
+
+/** Short human reason why `part` cannot sit at its position next to `others`, or null when valid. */
+export function partPlacementError(level: Level, others: readonly Part[], part: Vec2): string | null {
+  const r = Math.sqrt(part.x * part.x + part.z * part.z);
+  if (r < level.planet.radius + PART_EDGE_MARGIN - PLACE_EPS) return 'Too close to the planet.';
+  if (r > level.bounds - PART_EDGE_MARGIN + PLACE_EPS) return 'Outside the orbital boundary.';
+  if (others.some((q) => dist2(part.x, part.z, q) < MIN_PART_GAP * MIN_PART_GAP)) return 'Too close to another part.';
+  const st = level.station;
+  if (dist2(part.x, part.z, st) < (st.radius + 0.35) * (st.radius + 0.35)) return 'Too close to the station.';
+  if (level.asteroids.some((a) => dist2(part.x, part.z, a) < (a.radius + 0.5) * (a.radius + 0.5))) return 'Too close to an asteroid.';
+  return null;
+}
+
+/** Full build check shared by the client mock and the server. Returns an error message or null. */
+export function validateBuild(level: Level, parts: readonly Part[]): string | null {
+  if (new Set(parts.map((p) => p.id)).size !== parts.length) return 'Build has duplicate part ids.';
+  if (parts.some((p) => level.bannedParts?.includes(p.kind))) return 'Build uses a part that is offline today.';
+  if (partsCost(parts) > level.budget) return 'Build is over budget.';
+  for (const p of parts) {
+    const err = partPlacementError(level, parts.filter((q) => q !== p), p);
+    if (err) return err;
+  }
+  return null;
+}
 
 /** Moves the launch onto the planet surface along its current bearing (+X if at the origin). */
 export function snapLaunch(level: Level): Level['launch'] {
@@ -140,9 +157,6 @@ export function sanitizeDebrisPos(level: Level, x: number, z: number, existing: 
   }
   return null;
 }
-
-const TAU = 2 * Math.PI;
-const HALF_PI = Math.PI / 2;
 
 /** Wraps a planet spin into [0, 2*PI) and quantizes it to 1 mrad, so client and server fly the same value. */
 export function normalizeSpin(theta: number): number {

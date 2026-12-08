@@ -4,19 +4,22 @@ import {
   HZ,
   LAUNCH_ALTITUDE,
   NEBULA_RADIUS,
+  PART_EDGE_MARGIN,
+  ROT_STEPS,
   asteroidMu,
   isDebrisCleared,
   RING_HALF_WIDTH,
   SAIL_HALF_LENGTH,
-  normalizeSpin,
+  partPlacementError,
   partsCost,
   planetSoi,
   previewTrajectory,
   simulate,
   snapLaunch,
 } from '../../shared/physics';
+import { KM_PER_UNIT } from '../../shared/flightLog';
 import { biomeOf, debrisLivery } from '../../shared/levelGen';
-import { mulberry32, range } from '../../shared/prng';
+import { hashString, mulberry32, range } from '../../shared/prng';
 import {
   PART_COSTS,
   type BiomeId,
@@ -80,11 +83,6 @@ const PART_NAMES: Record<PartKind, { names: string[]; subtitle: string; badge: s
   repulsor: { names: ['PSR B1919+21', 'Vela Pulsar', 'Crab Pulsar', 'PSR J0437'], subtitle: 'Pulsar · Repulse', badge: 'P' },
   nebula: { names: ['Helix Dust Cloud', 'Orion Veil', 'Carina Plume'], subtitle: 'Aerobrake · Drag', badge: 'N' },
 };
-const fnv = (s: string) => {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return h >>> 0;
-};
 const hexOf = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 export interface OrbitalSceneCallbacks {
@@ -108,13 +106,25 @@ export interface OrbitalSceneCallbacks {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const PLANE = new THREE.Plane(UP, 0);
-const STEP_RAD = Math.PI / 12;
-/** Yaw that turns local +X toward the physics direction of rotation step `rot` (step 6 = +Z). */
+const STEP_RAD = (Math.PI * 2) / ROT_STEPS;
+/** Yaw that turns local +X toward the physics direction of rotation step `rot` (step 18 = +Z). */
 const yawOf = (rot: number) => -rot * STEP_RAD;
 const yawOfVec = (x: number, z: number) => Math.atan2(-z, x);
 const damp = (dt: number, rate: number) => 1 - Math.exp(-rate * dt);
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const stepOf = (rad: number) => ((Math.round(rad / STEP_RAD) % 24) + 24) % 24;
+const stepOf = (rad: number) => ((Math.round(rad / STEP_RAD) % ROT_STEPS) + ROT_STEPS) % ROT_STEPS;
+/** Live `prefers-reduced-motion` query, created once. */
+const REDUCED_MOTION = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const reducedMotion = () => REDUCED_MOTION?.matches ?? false;
+/** Unit vector pointing away from the sun at (14, 22, 10) on the XZ plane: the Eclipse shadow axis. */
+const ECLIPSE_DX = -14 / Math.hypot(14, 10);
+const ECLIPSE_DZ = -10 / Math.hypot(14, 10);
+/** Base tint of the build-mode trajectory dots. */
+const PREVIEW_TINT = new THREE.Color(0xfff1c9);
+/** Playback step at which the twin strap-on boosters separate, just before the gravity turn ends. */
+const BOOSTER_SEP_STEP = 46;
+/** Seconds between live telemetry updates (~15 Hz). */
+const TELEMETRY_INTERVAL = 0.065;
 /** Only rings and sails have a heading the physics cares about. */
 const isAimable = (k: PartKind) => k === 'ring' || k === 'sail';
 
@@ -1508,7 +1518,7 @@ type Drag =
   | { kind: 'none' }
   | { kind: 'pending'; place: boolean; sx: number; sy: number }
   | { kind: 'orbit'; lx: number; ly: number }
-  | { kind: 'part'; id: string; moved: boolean; sx: number; sy: number }
+  | { kind: 'part'; id: string; moved: boolean; sx: number; sy: number; ox: number; oz: number }
   | { kind: 'aim'; id: string; yaw: number }
   | { kind: 'entity'; ref: EntityRef }
   | { kind: 'pinch'; dist: number };
@@ -1532,13 +1542,11 @@ const TAP_SLOP = 6;
 const PICK_RADIUS = 0.9;
 /** Asteroid well rings mark where the pull drops to this acceleration (u/s^2). */
 const WELL_ACCEL = 1;
-const MIN_PART_GAP = 0.6;
 const HIT_STOP = 0.22;
-/** Planet, gantry, and rocket rotation speed (rad/s): one revolution in ~39 s. */
 /** Earth spin in rad/s on the feed splash and during flight. Build mode holds it at 0. */
 const SPLASH_SPIN = 0.1;
 const FLIGHT_SPIN = 0.14;
-/** previewTrajectory samples every 3rd step of 5.5 s at 120 Hz: ~221 points. */
+/** previewTrajectory samples every 3rd step of PREVIEW_SECONDS (3 s) at 120 Hz: ~121 points. */
 const PREVIEW_MAX_POINTS = 240;
 
 /** Aurora / nebula ribbon colors per biome: [lower ribbon core, curtain tip, upper ribbon + nebula]. */
@@ -1811,7 +1819,6 @@ export class OrbitalScene {
   private aimHover = false;
   private readonly preview: THREE.Points;
   private previewCount = 0;
-  private previewLocked = false;
   // Live 3D placement ghost for the active part tool.
   private ghostGroup: THREE.Group | null = null;
   private ghostKind: PartKind | null = null;
@@ -1843,7 +1850,6 @@ export class OrbitalScene {
   private level: Level | null = null;
   private parts: Part[] = [];
   private debris: Debris[] = [];
-  private showDebris = true;
   private tool: PartKind | null = null;
   private selectedId: string | null = null;
   private splash = false;
@@ -1852,8 +1858,6 @@ export class OrbitalScene {
   private nextId = 1;
   /** Planet rotation around +Y in [0, 2*PI). Always 0 in build mode; spins on the splash and in flight. */
   private planetSpin = 0;
-  /** `planetSpin` captured (quantized) at the last launch; what the server re-flies. */
-  private launchedSpin = 0;
 
   // Flight playback.
   private result: SimResult | null = null;
@@ -2016,14 +2020,6 @@ export class OrbitalScene {
     this.updatePreview();
   }
 
-  /** Hidden debris is also removed from the simulation, so you never bounce off something unseen. */
-  setShowDebris(show: boolean): void {
-    this.showDebris = show;
-    this.debrisGroup.visible = show;
-    if (!show) this.setHovered(null);
-    this.updatePreview();
-  }
-
   /** Horizontal camera pan, -1 (left) .. 1 (right). */
   setPanX(v: number): void {
     this.cam.tPan = Math.max(-1, Math.min(1, v));
@@ -2042,7 +2038,7 @@ export class OrbitalScene {
     this.cb.onSelectPart?.(this.parts.find((p) => p.id === id) ?? null);
   }
 
-  /** Rotates the selected ring or sail by `steps` x 15 degrees. */
+  /** Rotates the selected ring or sail by `steps` x 5 degrees. */
   rotateSelected(steps: number): void {
     const p = this.selectedAimable();
     if (p) this.setRot(p, p.rot + steps);
@@ -2050,7 +2046,7 @@ export class OrbitalScene {
 
   /**
    * Points the selected ring or sail at `rad` (0 = +X, increasing toward +Z), snapped to the
-   * 15-degree grid the deterministic physics uses.
+   * 5-degree grid the deterministic physics uses.
    */
   setSelectedAngle(rad: number): void {
     const p = this.selectedAimable();
@@ -2063,7 +2059,7 @@ export class OrbitalScene {
   }
 
   private setRot(p: Part, rot: number): void {
-    const r = ((rot % 24) + 24) % 24;
+    const r = ((rot % ROT_STEPS) + ROT_STEPS) % ROT_STEPS;
     if (r === p.rot) return;
     p.rot = r;
     sfx.playRotate();
@@ -2095,9 +2091,9 @@ export class OrbitalScene {
   /** Runs the full deterministic simulation and plays it back at real time. */
   launch(): SimResult | null {
     if (!this.level || this.mode !== 'build') return null;
-    // Snap Earth to the quantized angle the server will verify (< 0.03 degrees, invisible).
-    this.launchedSpin = this.planetSpin = normalizeSpin(this.planetSpin);
-    this.result = simulate(this.simLevel(), this.parts, { launchSpin: this.launchedSpin });
+    // Lift-off spin is locked to 0, the only value the server accepts. Build mode already holds it there.
+    this.setPlanetSpin(0);
+    this.result = simulate(this.simLevel(), this.parts);
     this.mode = 'flying';
     this.playStep = 0;
     this.eventIndex = 0;
@@ -2128,7 +2124,7 @@ export class OrbitalScene {
       }
       if (bestStep >= 0) {
         const name = ASTEROID_NAMES[(this.level.seed + ai) % ASTEROID_NAMES.length]!;
-        this.nearMisses.push({ step: bestStep, label: `NEAR MISS · ${name} (${(bestClear * 1.2).toFixed(1)} km)`, fired: false });
+        this.nearMisses.push({ step: bestStep, label: `NEAR MISS · ${name} (${(bestClear * KM_PER_UNIT).toFixed(1)} km)`, fired: false });
       }
     }
     sfx.resetOrbitMelody();
@@ -2195,11 +2191,6 @@ export class OrbitalScene {
       this.updatePreview();
     }
     this.fitCamera();
-  }
-
-  /** Planet rotation (radians around +Y) the last launch flew with. */
-  getLaunchSpin(): number {
-    return this.launchedSpin;
   }
 
   /**
@@ -2641,7 +2632,7 @@ export class OrbitalScene {
   // Simulation glue
 
   private simLevel(): Level {
-    return { ...this.level!, debris: this.showDebris ? this.debris : [] };
+    return { ...this.level!, debris: this.debris };
   }
 
   private commitParts(): void {
@@ -2654,14 +2645,13 @@ export class OrbitalScene {
     const geo = this.preview.geometry;
     // Hidden on the splash; skipping it there saves CPU in the feed.
     if (!this.level || this.mode !== 'build' || this.splash) return;
-    const sim = previewTrajectory(this.simLevel(), this.parts, normalizeSpin(this.planetSpin));
+    const sim = previewTrajectory(this.simLevel(), this.parts);
     const path = sim.path;
     const n = Math.min(path.length / 2, PREVIEW_MAX_POINTS);
     this.previewCount = n;
-    this.previewLocked = false;
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     const col = geo.getAttribute('color') as THREE.BufferAttribute;
-    const c = new THREE.Color(0xfff1c9);
+    const c = PREVIEW_TINT;
     for (let i = 0; i < n; i++) {
       pos.setXYZ(i, path[2 * i]!, 0.05, path[2 * i + 1]!);
       const fade = 1 - (i / Math.max(n, 1)) * 0.82; // additive blending: darker = more transparent
@@ -2723,7 +2713,7 @@ export class OrbitalScene {
     if (e.type === 'ring' || e.type === 'sail' || e.type === 'debris') {
       this.squash = 1;
       haptic(10);
-      if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      if (!reducedMotion()) {
         this.slowMo = Math.max(this.slowMo, 0.22);
       }
     }
@@ -2811,7 +2801,7 @@ export class OrbitalScene {
     for (const nm of this.nearMisses) {
       if (!nm.fired && step >= nm.step) {
         nm.fired = true;
-        if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        if (!reducedMotion()) {
           this.slowMo = 0.42;
           this.shake = Math.max(this.shake, 0.14);
         }
@@ -2841,7 +2831,7 @@ export class OrbitalScene {
 
     // Throttled live flight telemetry (~15 Hz) for the Apollo-style mission readout.
     this.telemetryAccum += dt;
-    if (this.telemetryAccum >= 0.065) {
+    if (this.telemetryAccum >= TELEMETRY_INTERVAL) {
       this.telemetryAccum = 0;
       const speed = Math.hypot(dx, dz) * (HZ / 2) * 0.72;
       this.cb.onTelemetry?.({ time: step / HZ, speed });
@@ -2860,7 +2850,7 @@ export class OrbitalScene {
     // Exhaust trail out of the nozzle + twin SRB booster separation right after gravity turn!
     const fwdX = Math.cos(this.rocketYaw);
     const fwdZ = -Math.sin(this.rocketYaw);
-    if (!this.boostersDetached && step >= 46) this.detachBoosters(fwdX, fwdZ);
+    if (!this.boostersDetached && step >= BOOSTER_SEP_STEP) this.detachBoosters(fwdX, fwdZ);
     for (let i = 0; i < 3; i++) {
       this.tmpA.set(this.rocketPos.x - fwdX * 0.5, (Math.random() - 0.5) * 0.08, this.rocketPos.z - fwdZ * 0.5);
       this.tmpB.set(-fwdX * 2 + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.5, -fwdZ * 2 + (Math.random() - 0.5) * 0.8);
@@ -2926,7 +2916,7 @@ export class OrbitalScene {
     const p = this.rocketPos;
     if (res.outcome === 'delivered') {
       this.clearLastTrail();
-      if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      if (!reducedMotion()) {
         this.cam.tAz += 0.55;
         this.cam.tDist = Math.max(this.cam.fit * 0.45, this.cam.tDist * 0.86);
       }
@@ -2982,9 +2972,7 @@ export class OrbitalScene {
       spin.rotation.y += dt * 0.12;
       spin.rotation.x = Math.sin(t * 0.5) * 0.04; // gentle attitude rock
       spin.rotation.z = Math.sin(t * 0.37) * 0.03;
-      const locked = this.mode === 'build' && this.previewLocked && !this.splash;
-      opacityOf(collar).opacity = locked ? 0.82 + 0.18 * Math.sin(t * 7) : 0.6 + 0.35 * Math.sin(t * 3);
-      collar.scale.setScalar(locked ? 1.15 + 0.14 * Math.sin(t * 7) : 1);
+      opacityOf(collar).opacity = 0.6 + 0.35 * Math.sin(t * 3);
       lights.forEach((l, i) => (l.visible = (t * 1.2 - i * 0.25 + 4) % 1 < 0.3)); // sequential chase
     }
     // Marching wave along the build-mode trajectory dots (dims inside Eclipse shadow).
@@ -2992,8 +2980,6 @@ export class OrbitalScene {
       const pos = this.preview.geometry.getAttribute('position') as THREE.BufferAttribute;
       const col = this.preview.geometry.getAttribute('color') as THREE.BufferAttribute;
       const eclipse = this.level?.anomaly?.kind === 'eclipse';
-      const sunDx = -14 / Math.hypot(14, 10);
-      const sunDz = -10 / Math.hypot(14, 10);
       const shadowHalfW = (this.level?.planet.radius ?? 3) * 1.05;
       for (let i = 0; i < this.previewCount; i++) {
         const fade = 1 - (i / Math.max(this.previewCount, 1)) * 0.82;
@@ -3002,8 +2988,8 @@ export class OrbitalScene {
         if (eclipse) {
           const px = pos.getX(i);
           const pz = pos.getZ(i);
-          const along = px * sunDx + pz * sunDz;
-          const across = Math.abs(-px * sunDz + pz * sunDx);
+          const along = px * ECLIPSE_DX + pz * ECLIPSE_DZ;
+          const across = Math.abs(-px * ECLIPSE_DZ + pz * ECLIPSE_DX);
           if (along > 0 && across < shadowHalfW) k *= 0.1;
         }
         col.setXYZ(i, k, 0.95 * k, 0.79 * k);
@@ -3090,7 +3076,7 @@ export class OrbitalScene {
     const aimPart = this.selectedAimable();
     this.aim.visible = !!aimPart && !this.splash;
     if (aimPart) {
-      // The arrow follows the pointer freely while dragging; the part itself snaps to 15-degree steps.
+      // The arrow follows the pointer freely while dragging; the part itself snaps to 5-degree steps.
       const target = this.drag.kind === 'aim' ? this.drag.yaw : yawOf(aimPart.rot);
       this.aimYaw += wrapAngle(target - this.aimYaw) * damp(dt, 22);
       this.aim.position.set(aimPart.x, 0.08, aimPart.z);
@@ -3206,8 +3192,8 @@ export class OrbitalScene {
   private clampToField(p: THREE.Vector3): void {
     const l = this.level!;
     const r = Math.hypot(p.x, p.z);
-    const min = l.planet.radius + 0.8;
-    const max = l.bounds - 0.8;
+    const min = l.planet.radius + PART_EDGE_MARGIN;
+    const max = l.bounds - PART_EDGE_MARGIN;
     if (r < 1e-6) p.set(min, 0, 0);
     else if (r < min || r > max) p.multiplyScalar(THREE.MathUtils.clamp(r, min, max) / r);
   }
@@ -3244,7 +3230,7 @@ export class OrbitalScene {
       const part = this.partAt(p);
       if (part) {
         this.selectPart(part.id);
-        this.drag = { kind: 'part', id: part.id, moved: false, sx: e.clientX, sy: e.clientY };
+        this.drag = { kind: 'part', id: part.id, moved: false, sx: e.clientX, sy: e.clientY, ox: part.x, oz: part.z };
         return;
       }
       const ent = this.ugc ? this.entityAt(p) : null;
@@ -3324,12 +3310,14 @@ export class OrbitalScene {
     }
     this.drag = { kind: 'none' };
     if (d.kind === 'aim') this.setCursor(this.aimHover ? 'grab' : '');
+    // A moved part always settles (even on cancel) so the scene and the app never disagree.
+    if (d.kind === 'part' && d.moved) {
+      this.endPartDrag(d.id, d.ox, d.oz);
+      return;
+    }
     if (e.type === 'pointercancel') return;
 
-    if (d.kind === 'part' && d.moved) {
-      sfx.playPlace();
-      this.cb.onPartsChange?.(this.getParts());
-    } else if (d.kind === 'entity') {
+    if (d.kind === 'entity') {
       this.syncLevelMeshes();
       this.reset();
       this.cb.onLevelEdit?.(structuredClone(this.level!));
@@ -3343,6 +3331,24 @@ export class OrbitalScene {
       }
     }
   };
+
+  /** Commits a dragged part, or snaps it back to where the drag started if the drop spot is invalid. */
+  private endPartDrag(id: string, ox: number, oz: number): void {
+    const part = this.parts.find((q) => q.id === id);
+    if (!part || !this.level) return;
+    const reason = partPlacementError(this.level, this.parts.filter((q) => q !== part), part);
+    if (reason) {
+      part.x = ox;
+      part.z = oz;
+      this.syncParts();
+      this.updatePreview();
+      haptic(25);
+      this.cb.onBlockedPlace?.(reason);
+      return;
+    }
+    sfx.playPlace();
+    this.cb.onPartsChange?.(this.getParts());
+  }
 
   private readonly onPointerLeave = (e: PointerEvent): void => {
     if (e.pointerType !== 'mouse') return;
@@ -3399,15 +3405,9 @@ export class OrbitalScene {
   private placeBlockReason(p: THREE.Vector3, kind: PartKind): string | null {
     const level = this.level;
     if (!level) return 'Mission not loaded.';
-    const r = Math.hypot(p.x, p.z);
-    if (r < level.planet.radius + 0.8) return 'Too close to the planet.';
-    if (r > level.bounds - 0.8) return 'Outside the orbital boundary.';
     if (level.bannedParts?.includes(kind)) return 'That hardware is offline today.';
     if (partsCost(this.parts) + PART_COSTS[kind] > level.budget) return 'Over mission budget.';
-    if (this.parts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < MIN_PART_GAP)) return 'Too close to another part.';
-    if (Math.hypot(level.station.x - p.x, level.station.z - p.z) < level.station.radius + 0.35) return 'Too close to the station.';
-    if (level.asteroids.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < a.radius + 0.5)) return 'Too close to an asteroid.';
-    return null;
+    return partPlacementError(level, this.parts, p);
   }
 
   /** Checks whether `kind` can be cleanly placed at `p` (budget, clearance, obstacles). */
@@ -3425,9 +3425,7 @@ export class OrbitalScene {
     const g = this.ghostGroup!;
     g.visible = true;
     g.position.set(p.x, 0.04, p.z);
-    const tangent = Math.atan2(p.x, -p.z);
-    const rot = ((Math.round(tangent / STEP_RAD) % 24) + 24) % 24;
-    g.rotation.y = yawOf(rot);
+    g.rotation.y = yawOf(stepOf(Math.atan2(p.x, -p.z)));
     const valid = this.canPlaceAt(p, this.tool);
     const tint = valid ? 0x38f5b8 : 0xff4b4b;
     if (this.ghostRing) (this.ghostRing.material as THREE.MeshBasicMaterial).color.setHex(tint);
@@ -3461,8 +3459,7 @@ export class OrbitalScene {
       return;
     }
     // Face along the local orbital flow (counter-clockwise tangent) as a sensible default.
-    const tangent = Math.atan2(p.x, -p.z);
-    const rot = ((Math.round(tangent / STEP_RAD) % 24) + 24) % 24;
+    const rot = stepOf(Math.atan2(p.x, -p.z));
     const part: Part = { id: `part-${Date.now().toString(36)}-${this.nextId++}`, kind, x: p.x, z: p.z, rot };
     this.parts.push(part);
     this.selectPart(part.id);
@@ -3479,7 +3476,7 @@ export class OrbitalScene {
       const before = stepOf(Math.atan2(l.launch.z, l.launch.x));
       l.launch = snapLaunch({ ...l, launch: { ...l.launch, x: p.x, z: p.z } });
       const after = stepOf(Math.atan2(l.launch.z, l.launch.x));
-      l.launch.rot = (((l.launch.rot + after - before) % 24) + 24) % 24;
+      l.launch.rot = (((l.launch.rot + after - before) % ROT_STEPS) + ROT_STEPS) % ROT_STEPS;
     } else if (ref.kind === 'station') {
       l.station.x = p.x;
       l.station.z = p.z;
@@ -3517,7 +3514,7 @@ export class OrbitalScene {
   }
 
   private debrisAt(p: THREE.Vector3 | null): Debris | null {
-    if (!p || !this.showDebris) return null;
+    if (!p) return null;
     let best: Debris | null = null;
     let bestD = 0.7;
     for (const d of this.debris) {
@@ -3556,7 +3553,7 @@ export class OrbitalScene {
     const part = this.partAt(p);
     if (part) {
       const info = PART_NAMES[part.kind];
-      const name = info.names[fnv(part.id) % info.names.length]!;
+      const name = info.names[hashString(part.id) % info.names.length]!;
       return {
         id: `part:${part.id}`,
         wx: part.x,

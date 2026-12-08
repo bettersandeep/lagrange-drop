@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatAttemptRow, formatFlightLog } from '../../shared/flightLog';
 import { biomeOf } from '../../shared/levelGen';
 import type { AttemptRow, CommentResponse, LeaderboardEntry, Level, PartKind, ScoreBreakdown, ScoreResponse } from '../../shared/types';
@@ -54,6 +54,10 @@ interface Props {
 export function WinModal(p: Props) {
   const [comment, setComment] = useState<{ busy: boolean; res: CommentResponse | null }>({ busy: false, res: null });
   const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (copiedTimer.current) window.clearTimeout(copiedTimer.current);
+  }, []);
   const b = p.response?.breakdown ?? p.breakdown;
   const medal = medalOf(p.cost, p.level.par, p.isUgc);
   const pending = !p.response && !p.error;
@@ -82,7 +86,8 @@ export function WinModal(p: Props) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copiedTimer.current) window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard blocked in sandboxed iframe.
     }

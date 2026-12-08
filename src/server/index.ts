@@ -1,23 +1,27 @@
 import { serve } from '@hono/node-server';
 import { context, createServer, getServerPort, realtime, reddit, redis } from '@devvit/web/server';
 import { Hono, type Context as HonoContext } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { BIOMES, biomeOf, debrisLivery, generateDailyLevel, unassistedSafe } from '../shared/levelGen';
-import { PRESET_EPITAPHS, autoCauseOfDeath, buildAttemptRow, formatAttemptRow } from '../shared/flightLog';
+import { PART_LABELS, autoCauseOfDeath, buildAttemptRow, formatAttemptRow } from '../shared/flightLog';
 import {
   MAX_SPEED,
   ROT_STEPS,
-  normalizeSpin,
   partsCost,
   sanitizeDebrisPos,
   scoreRun,
   simulate,
   snapLaunch,
+  validateBuild,
 } from '../shared/physics';
 import { dayKeyOf } from '../shared/prng';
 import {
+  MAX_ASTEROIDS,
+  MAX_PARTS,
   PART_COSTS,
+  TITLE_MAX,
   type AttemptRow,
   type Circle,
   type CommentResponse,
@@ -42,6 +46,17 @@ const DEBRIS_PER_USER_PER_DAY = 3;
 const UGC_PER_USER_PER_DAY = 3;
 const DAY_SEC = 86_400;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ATTEMPT_TTL_MS = 14 * DAY_SEC * 1000;
+const ASSIST_TTL_SEC = 14 * DAY_SEC;
+/** Publish attempts (each runs the CPU-heavy proof checks) per user per day. */
+const UGC_TRIES_PER_USER_PER_DAY = 30;
+/** Rotation steps of the pre-72-step physics; UGC records without `rotSteps` use it. */
+const LEGACY_ROT_STEPS = 24;
+/** Zero-width and bidi control characters, which can spoof or hide text in titles. */
+const CONTROL_CHARS_RE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g;
+/** Characters Reddit markdown gives meaning to. */
+const MARKDOWN_RE = /[\\`*_~^[\]()#>|!/]/g;
+const escapeMarkdown = (s: string) => s.replace(MARKDOWN_RE, '\\$&');
 
 // ---------- validation ----------
 
@@ -79,7 +94,7 @@ const circle = (v: unknown, bounds: number, rMin: number, rMax: number, what: st
 });
 
 function parseParts(v: unknown, bounds: number): Part[] {
-  return arr(v, 12, 'parts').map((raw, i) => {
+  return arr(v, MAX_PARTS, 'parts').map((raw, i) => {
     const o = obj(raw, `parts[${i}]`);
     const kind = o.kind as PartKind;
     if (!Object.hasOwn(PART_COSTS, kind)) fail(400, `parts[${i}].kind is invalid`);
@@ -113,7 +128,7 @@ function parseLevel(v: unknown, dayKey: string): Level {
       speed: num(launch.speed, 1, MAX_SPEED, 'level.launch.speed'),
     },
     station: circle(o.station, bounds, 0.5, 1.5, 'level.station'),
-    asteroids: arr(o.asteroids, 12, 'level.asteroids').map((a, i) => circle(a, bounds, 0.3, 1.5, `level.asteroids[${i}]`)),
+    asteroids: arr(o.asteroids, MAX_ASTEROIDS, 'level.asteroids').map((a, i) => circle(a, bounds, 0.3, 1.5, `level.asteroids[${i}]`)),
     // Client debris is ignored: arbitrary names would pass for real players. Courses start clean,
     // matching the editor's test flights.
     debris: [],
@@ -143,6 +158,25 @@ const readJson = async (c: HonoContext): Promise<Obj> =>
 
 const requireUser = (): string => context.username ?? fail(401, 'Log in to Reddit to do this');
 
+/** Planet spin at lift-off is locked to 0. Old clients that send another value must reload. */
+const requireZeroSpin = (body: Obj): void => {
+  if (body.launchSpin !== undefined && body.launchSpin !== 0) fail(409, 'Reload to play the current version.');
+};
+
+/** Rejects builds the client editor would never allow (overlaps, banned parts, over budget). */
+const requireValidBuild = (level: Level, parts: Part[], prefix = ''): void => {
+  const err = validateBuild(level, parts);
+  if (err) fail(400, prefix + err);
+};
+
+const parseAttempts = (raw: string | null | undefined): AttemptRow[] => {
+  try {
+    return raw ? (JSON.parse(raw) as AttemptRow[]) : [];
+  } catch {
+    return [];
+  }
+};
+
 // ---------- level / scope ----------
 
 const dailyCache = new Map<string, Level>();
@@ -159,6 +193,8 @@ interface UgcRecord {
   level: Level;
   author: string;
   title: string;
+  /** ROT_STEPS the level was saved with. Absent on legacy 24-step records. */
+  rotSteps?: number;
 }
 
 interface Scope {
@@ -175,6 +211,11 @@ async function currentScope(): Promise<Scope> {
     const raw = await redis.get(ugcKey(postId));
     if (raw) {
       const ugc = JSON.parse(raw) as UgcRecord;
+      if (ugc.rotSteps === undefined) {
+        // Legacy 24-step heading: same angle on today's finer grid.
+        ugc.level.launch.rot *= ROT_STEPS / LEGACY_ROT_STEPS;
+        ugc.rotSteps = ROT_STEPS;
+      }
       return { key: `ugc:${postId}`, level: ugc.level, ugc };
     }
   }
@@ -195,15 +236,8 @@ const userKey = (username: string) => `user:${username}`;
 
 async function appendAttempt(scope: string, username: string, row: AttemptRow): Promise<void> {
   const key = attKey(scope, username);
-  let rows: AttemptRow[] = [];
-  try {
-    const raw = await redis.get(key);
-    if (raw) rows = JSON.parse(raw) as AttemptRow[];
-  } catch {
-    rows = [];
-  }
-  rows = [...rows, row].slice(-6);
-  await redis.set(key, JSON.stringify(rows), { expiration: new Date(Date.now() + 14 * DAY_SEC * 1000) });
+  const rows = [...parseAttempts(await redis.get(key)), row].slice(-6);
+  await redis.set(key, JSON.stringify(rows), { expiration: new Date(Date.now() + ATTEMPT_TTL_MS) });
 }
 
 async function topScores(scope: string): Promise<LeaderboardEntry[]> {
@@ -215,7 +249,12 @@ async function topScores(scope: string): Promise<LeaderboardEntry[]> {
 async function communityDebris(scope: Scope): Promise<CommunityDebris[]> {
   const rows = await redis.zRange(debrisKey(scope.key), 0, DEBRIS_KEEP - 1, { by: 'rank', reverse: true });
   return rows.flatMap(({ member }) => {
-    const d = JSON.parse(member) as CommunityDebris;
+    let d: CommunityDebris;
+    try {
+      d = JSON.parse(member) as CommunityDebris;
+    } catch {
+      return []; // A corrupt row must never take down /api/init.
+    }
     const p = sanitizeDebrisPos(scope.level, d.x, d.z);
     return p ? [{ ...d, ...p }] : [];
   });
@@ -223,8 +262,9 @@ async function communityDebris(scope: Scope): Promise<CommunityDebris[]> {
 
 /** Increments a per-day counter and returns the new value. */
 async function bumpDailyCounter(key: string): Promise<number> {
-  const n = await redis.incrBy(`${key}:${dayKeyOf()}`, 1);
-  if (n === 1) await redis.expire(`${key}:${dayKeyOf()}`, 2 * DAY_SEC);
+  const dayKey = `${key}:${dayKeyOf()}`;
+  const n = await redis.incrBy(dayKey, 1);
+  if (n === 1) await redis.expire(dayKey, 2 * DAY_SEC);
   return n;
 }
 
@@ -271,6 +311,8 @@ async function ensureDailyPost(dayKey: string): Promise<string> {
 
 const app = new Hono();
 
+app.use(bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'Request body is too large' }, 413) }));
+
 app.onError((err, c) => {
   if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
   console.error(err);
@@ -291,12 +333,6 @@ app.get('/api/init', async (c) => {
     username ? redis.zCard(lb) : Promise.resolve(0),
     username ? redis.get(attKey(scope.key, username)) : Promise.resolve(undefined),
   ]);
-  let userAttempts: AttemptRow[] = [];
-  try {
-    if (rawAtt) userAttempts = JSON.parse(rawAtt) as AttemptRow[];
-  } catch {
-    userAttempts = [];
-  }
   return c.json<InitResponse>({
     level: scope.level,
     scope: scope.key,
@@ -304,7 +340,7 @@ app.get('/api/init', async (c) => {
     username,
     userStreak: liveStreak(user),
     userAssists: Number(user.assists ?? 0),
-    userAttempts,
+    userAttempts: parseAttempts(rawAtt),
     userBest: userScore ?? null,
     userRank: zRank === undefined ? null : zCard - zRank,
     leaderboard,
@@ -324,12 +360,11 @@ app.post('/api/score', async (c) => {
   if (body.dateKey !== level.dayKey) fail(409, 'This puzzle has rolled over. Reload to play the current one.');
   if (body.postId !== context.postId) fail(409, 'postId does not match this post');
   if (body.delivered !== true) fail(400, 'Only delivered runs can be scored');
+  requireZeroSpin(body);
   const parts = parseParts(body.parts, level.bounds);
   const cost = partsCost(parts);
   if (body.budgetUsed !== cost) fail(400, 'budgetUsed does not match parts');
-  if (cost > level.budget) fail(400, 'Build is over budget');
-  if (parts.some((p) => level.bannedParts?.includes(p.kind))) fail(400, 'Build uses a part that is offline today');
-  const launchSpin = body.launchSpin === undefined ? 0 : normalizeSpin(num(body.launchSpin, -1e6, 1e6, 'launchSpin'));
+  requireValidBuild(level, parts);
 
   // The server re-flies the build and its score is authoritative. Community debris can change
   // between the client's flight and this request, so accept the best of with/without it.
@@ -339,7 +374,7 @@ app.post('/api/score', async (c) => {
   let bestRun: SimResult | null = null;
   let time = 0;
   for (const debris of [level.debris, [...level.debris, ...community]]) {
-    const run = simulate({ ...level, debris }, parts, { launchSpin });
+    const run = simulate({ ...level, debris }, parts);
     if (run.outcome !== 'delivered') continue;
     const b = scoreRun(level, parts, run);
     if (!breakdown || b.total > breakdown.total) {
@@ -350,7 +385,6 @@ app.post('/api/score', async (c) => {
   }
   if (!breakdown || !bestRun) return fail(422, 'Replay did not deliver. Score rejected.');
 
-  await appendAttempt(scope.key, username, buildAttemptRow(level, bestRun));
   const assistedOwners = Array.from(
     new Set(
       bestRun.events
@@ -359,55 +393,58 @@ app.post('/api/score', async (c) => {
         .filter((u): u is string => !!u && u !== username),
     ),
   );
-  for (const owner of assistedOwners) {
-    // Credit each wreck owner at most once per assisting pilot per puzzle (anti-farming guard).
-    if (await redis.hSetNX(`assist:${scope.key}:${owner}`, username, '1')) {
-      await redis.hIncrBy(userKey(owner), 'assists', 1);
-    }
-  }
-
-  const parBreaker = !scope.ugc && level.par > 0 && cost < level.par;
-  if (parBreaker) {
-    await redis.set(`parbreaker:${scope.key}`, JSON.stringify({ username, cost }));
-  }
 
   const lb = lbKey(scope.key);
-  const prev = await redis.zScore(lb, username);
+  const uKey = userKey(username);
+  const [, prev, user] = await Promise.all([
+    appendAttempt(scope.key, username, buildAttemptRow(level, bestRun)),
+    redis.zScore(lb, username),
+    redis.hGetAll(uKey),
+    ...assistedOwners.map(async (owner) => {
+      // Credit each wreck owner at most once per assisting pilot per puzzle (anti-farming guard).
+      const key = `assist:${scope.key}:${owner}`;
+      if (await redis.hSetNX(key, username, '1')) {
+        await Promise.all([redis.hIncrBy(userKey(owner), 'assists', 1), redis.expire(key, ASSIST_TTL_SEC)]);
+      }
+    }),
+  ]);
+
+  const parBreaker = !scope.ugc && level.par > 0 && cost < level.par;
   const best = prev === undefined ? breakdown.total : Math.max(prev, breakdown.total);
+  const writes: Promise<unknown>[] = [];
   if (prev === undefined || breakdown.total > prev) {
-    await redis.zAdd(lb, { member: username, score: breakdown.total });
     const kinds: Partial<Record<PartKind, number>> = {};
     for (const p of parts) kinds[p.kind] = (kinds[p.kind] ?? 0) + 1;
-    await redis.hSet(runKey(scope.key), {
-      [username]: JSON.stringify({
-        score: breakdown.total,
-        cost,
-        time,
-        kinds,
-        bonus: breakdown.bonus ?? 0,
-        bonusLabel: breakdown.bonusLabel ?? '',
-        assistedBy: assistedOwners,
-        parBreaker,
+    writes.push(
+      redis.zAdd(lb, { member: username, score: breakdown.total }),
+      redis.hSet(runKey(scope.key), {
+        [username]: JSON.stringify({
+          score: breakdown.total,
+          cost,
+          time,
+          kinds,
+          bonus: breakdown.bonus ?? 0,
+          bonusLabel: breakdown.bonusLabel ?? '',
+          assistedBy: assistedOwners,
+          parBreaker,
+        }),
       }),
-    });
+    );
   }
 
-  // Stats and streak count once per user per puzzle.
-  const uKey = userKey(username);
+  // Stats and streak count once per user per puzzle. `user` is updated locally to match the writes.
   if (prev === undefined) {
-    await redis.hIncrBy(statsKey(scope.key), 'deliveries', 1);
-    await redis.hIncrBy(uKey, 'deliveries', 1);
+    user.deliveries = String(Number(user.deliveries ?? 0) + 1);
+    writes.push(redis.hIncrBy(statsKey(scope.key), 'deliveries', 1), redis.hIncrBy(uKey, 'deliveries', 1));
     const today = dayKeyOf();
-    if (!scope.ugc && level.dayKey === today) {
-      const u = await redis.hGetAll(uKey);
-      if (u.lastDay !== today) {
-        const streak = u.lastDay === prevDayKey(today) ? Number(u.streak ?? 0) + 1 : 1;
-        await redis.hSet(uKey, { streak: String(streak), lastDay: today });
-      }
+    if (!scope.ugc && level.dayKey === today && user.lastDay !== today) {
+      user.streak = String(user.lastDay === prevDayKey(today) ? Number(user.streak ?? 0) + 1 : 1);
+      user.lastDay = today;
+      writes.push(redis.hSet(uKey, { streak: user.streak, lastDay: today }));
     }
   }
+  await Promise.all(writes);
 
-  const user = await redis.hGetAll(uKey);
   const streak = liveStreak(user);
   const flair = flairFor(Number(user.deliveries ?? 0), streak);
   if (user.flair !== flair) {
@@ -423,8 +460,9 @@ app.post('/api/score', async (c) => {
           backgroundColor: FLAIRS[flair],
           textColor: 'light',
         });
-        await redis.hSet(uKey, { flair });
       }
+      // Stored even when a custom flair blocks it, so the next score skips both Reddit calls.
+      await redis.hSet(uKey, { flair });
     } catch (err) {
       console.warn('setUserFlair failed (missing flair/mod perms?)', err);
     }
@@ -452,18 +490,17 @@ app.post('/api/debris', async (c) => {
   if (body.scope !== undefined && body.scope !== scope.key) fail(409, 'scope does not match this post');
   if (body.dateKey !== undefined && body.dateKey !== level.dayKey) fail(409, 'This puzzle has rolled over. Reload to play the current one.');
   if (body.postId !== undefined && body.postId !== (context.postId ?? '')) fail(409, 'postId does not match this post');
+  requireZeroSpin(body);
   // No parts = the empty build, which the server can still re-fly honestly.
   const parts = body.parts === undefined ? [] : parseParts(body.parts, level.bounds);
-  if (partsCost(parts) > level.budget) fail(400, 'Build is over budget');
-  if (parts.some((p) => level.bannedParts?.includes(p.kind))) fail(400, 'Build uses a part that is offline today');
-  const launchSpin = body.launchSpin === undefined ? 0 : normalizeSpin(num(body.launchSpin, -1e6, 1e6, 'launchSpin'));
+  requireValidBuild(level, parts);
 
   // Re-fly the crash so wrecks land only where a real run ended. Same two debris sets as /api/score;
   // the client flies with community debris unless the player hid it.
   const community = await communityDebris(scope);
   let sim: SimResult | null = null;
   for (const debris of [[...level.debris, ...community], level.debris]) {
-    const run = simulate({ ...level, debris }, parts, { launchSpin });
+    const run = simulate({ ...level, debris }, parts);
     if (run.outcome !== 'delivered') {
       sim = run;
       break;
@@ -483,13 +520,13 @@ app.post('/api/debris', async (c) => {
   const createdAt = Date.now();
   let avatarUrl: string | undefined;
   try {
-    avatarUrl = await reddit.getSnoovatarUrl(username);
+    const url = await reddit.getSnoovatarUrl(username);
+    if (url?.startsWith('https://')) avatarUrl = url;
   } catch {
     // No Snoovatar; the client falls back to the livery.
   }
   const { variant, accent } = debrisLivery(username);
-  const customEp = typeof body.epitaph === 'string' && (PRESET_EPITAPHS as readonly string[]).includes(body.epitaph) ? body.epitaph : null;
-  const epitaph = customEp ?? autoCauseOfDeath(level, parts, sim);
+  const epitaph = autoCauseOfDeath(level, parts, sim);
   const debris: CommunityDebris = {
     id: `${username}-${createdAt}`,
     x: p.x,
@@ -548,25 +585,13 @@ app.post('/api/comment', async (c) => {
     redis.hGetAll(userKey(username)),
     redis.get(attKey(scope.key, username)),
   ]);
-  let attempts: AttemptRow[] = [];
-  try {
-    if (rawAtt) attempts = JSON.parse(rawAtt) as AttemptRow[];
-  } catch {
-    attempts = [];
-  }
-  const labels: Record<PartKind, string> = {
-    ring: 'Ion Gate',
-    buoy: 'Moonlet',
-    sail: 'Solar Sail',
-    repulsor: 'Pulsar',
-    nebula: 'Aerobrake',
-  };
-  const partsLine = (Object.keys(labels) as PartKind[])
+  const attempts = parseAttempts(rawAtt);
+  const partsLine = (Object.keys(PART_LABELS) as PartKind[])
     .filter((k) => run.kinds[k])
-    .map((k) => `${labels[k]} x${run.kinds[k]}`)
+    .map((k) => `${PART_LABELS[k]} x${run.kinds[k]}`)
     .join(' · ');
   const heading = scope.ugc
-    ? `**${scope.ugc.title}** by u/${scope.ugc.author}`
+    ? `**${escapeMarkdown(scope.ugc.title)}** by u/${scope.ugc.author}`
     : `**${APP_TITLE} - Day #${level.dayNumber} · ${biomeOf(level.biome).name}**`;
   const medal = run.parBreaker ? ' (PAR BREAKER)' : run.cost <= level.par ? ' (under par)' : '';
   const logRows = attempts.slice(-5).map(formatAttemptRow);
@@ -600,13 +625,17 @@ app.post('/api/comment', async (c) => {
 app.post('/api/ugc/publish', async (c) => {
   const username = requireUser();
   const body = await readJson(c);
-  const title = str(typeof body.title === 'string' ? body.title.replace(/\s+/g, ' ').trim() : '', 60, 'title');
+  const rawTitle = typeof body.title === 'string' ? body.title.replace(CONTROL_CHARS_RE, '').replace(/\s+/g, ' ').trim() : '';
+  const title = str(rawTitle, TITLE_MAX, 'title');
   const level = parseLevel(body.level, dayKeyOf());
   const parts = parseParts(body.parts, level.bounds);
-
+  requireValidBuild(level, parts, 'Proof build: ');
   const cost = partsCost(parts);
-  if (cost > level.budget) fail(400, 'Proof build is over budget');
-  if (parts.some((p) => level.bannedParts?.includes(p.kind))) fail(400, 'Proof build uses a blocked part');
+
+  // The proof checks below fly dozens of simulations; cap tries before burning that CPU.
+  if ((await bumpDailyCounter(`ugctry:${username}`)) > UGC_TRIES_PER_USER_PER_DAY) {
+    return fail(429, 'Too many publish attempts today. Try again tomorrow.');
+  }
   // Every checked planet spin, so the course cannot be farmed with a 0-part build.
   if (!unassistedSafe(level)) fail(422, 'The rocket delivers with no parts. Make it a puzzle!');
   if (simulate(level, parts).outcome !== 'delivered') fail(422, 'Your proof build does not deliver. Beat your own level first.');
@@ -621,7 +650,7 @@ app.post('/api/ugc/publish', async (c) => {
     postData: { ugc: true },
     textFallback: { text: `A custom ${APP_TITLE} level by u/${username}. Open on new Reddit or the app to play.` },
   });
-  const record: UgcRecord = { level: { ...level, id: `ugc-${post.id}` }, author: username, title };
+  const record: UgcRecord = { level: { ...level, id: `ugc-${post.id}` }, author: username, title, rotSteps: ROT_STEPS };
   await redis.set(ugcKey(post.id), JSON.stringify(record));
   return c.json<UgcPublishResponse>({ postId: post.id, url: post.url });
 });

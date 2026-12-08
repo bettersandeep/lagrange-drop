@@ -13,7 +13,7 @@ import type {
   SimResult,
 } from '../shared/types';
 import * as api from './api';
-import { isMusicEnabled, isMuted, playNebula, setMusicEnabled, startMusic, toggleMute, unlockAudio } from './audio/synth';
+import { isMusicEnabled, isMuted, playNebula, setMusicBiome, setMusicEnabled, startMusic, toggleMute, unlockAudio } from './audio/synth';
 import { FeedSplash } from './components/FeedSplash';
 import { GameHUD, PART_INFO, type Phase } from './components/GameHUD';
 import { TUTORIAL_KEY, TutorialModal } from './components/TutorialModal';
@@ -157,6 +157,7 @@ export function App() {
     return () => {
       alive = false;
       unsubscribe();
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
       window.removeEventListener('keydown', onKey);
       scene.dispose();
       sceneRef.current = null;
@@ -169,6 +170,12 @@ export function App() {
   useEffect(() => {
     if (init && !splash) startMusic();
   }, [init, splash]);
+
+  // Switch the procedural soundtrack's key, tempo & timbre whenever the active planet biome changes.
+  const activeBiome = ugc?.level.biome ?? init?.level.biome;
+  useEffect(() => {
+    if (activeBiome) setMusicBiome(activeBiome);
+  }, [activeBiome]);
 
   const closeTutorial = () => {
     setTutorial(false);
@@ -256,7 +263,6 @@ export function App() {
         dateKey: init.level.dayKey,
         postId: init.postId ?? '',
         parts: scene().getParts(),
-        launchSpin: scene().getLaunchSpin(),
       })
       .then((d) => {
         setCommunity((c) => addUnique(c, d));
@@ -290,11 +296,8 @@ export function App() {
         dateKey: level.dayKey,
         postId: init!.postId ?? '',
         parts: flown,
-        score: breakdown.total,
         budgetUsed: cost,
-        timeSec: r.time,
         delivered: true,
-        launchSpin: scene().getLaunchSpin(),
       })
       .then((res) => {
         setWin((w) => w && { ...w, response: res });

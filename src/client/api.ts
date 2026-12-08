@@ -3,7 +3,7 @@
 // backed by the shared level generator, physics, and localStorage. Inside Reddit a failed init throws.
 
 import { generateDailyLevel, unassistedSafe } from '../shared/levelGen';
-import { normalizeSpin, partsCost, sanitizeDebrisPos, scoreRun, simulate } from '../shared/physics';
+import { sanitizeDebrisPos, scoreRun, simulate, validateBuild } from '../shared/physics';
 import { dayKeyOf } from '../shared/prng';
 import type {
   CommentResponse,
@@ -31,7 +31,6 @@ const devvitReady = import('@devvit/web/client').then(
 );
 
 let local = false;
-export const isLocal = () => local;
 
 export class ApiError extends Error {
   constructor(
@@ -210,9 +209,8 @@ const mock = (() => {
       const lvl = level!;
       // Same best-of-two debris sets as the server.
       let breakdown: ScoreBreakdown | null = null;
-      const launchSpin = normalizeSpin(req.launchSpin ?? 0);
       for (const debris of [lvl.debris, [...lvl.debris, ...community()]]) {
-        const run = simulate({ ...lvl, debris }, req.parts, { launchSpin });
+        const run = simulate({ ...lvl, debris }, req.parts);
         const b = scoreRun(lvl, req.parts, run);
         if (run.outcome === 'delivered' && (!breakdown || b.total > breakdown.total)) breakdown = b;
       }
@@ -250,9 +248,8 @@ const mock = (() => {
     // Mirrors POST /api/debris: re-fly the crash and place the wreck where it really ended.
     debris(req: DebrisRequest): CommunityDebris {
       const lvl = level!;
-      const launchSpin = normalizeSpin(req.launchSpin ?? 0);
       const run = [[...lvl.debris, ...community()], lvl.debris]
-        .map((debris) => simulate({ ...lvl, debris }, req.parts, { launchSpin }))
+        .map((debris) => simulate({ ...lvl, debris }, req.parts))
         .find((r) => r.outcome !== 'delivered');
       if (!run) throw new ApiError('This build delivers. Wreckage rejected.', 422);
       const p = sanitizeDebrisPos(lvl, run.end.x, run.end.z, [...lvl.debris, ...community()]);
@@ -274,10 +271,8 @@ const mock = (() => {
     },
 
     publish(req: UgcPublishRequest): UgcPublishResponse {
-      if (partsCost(req.parts) > req.level.budget) throw new ApiError('Proof build is over budget', 400);
-      if (req.parts.some((p) => req.level.bannedParts?.includes(p.kind))) {
-        throw new ApiError('Proof build uses a blocked part', 400);
-      }
+      const invalid = validateBuild(req.level, req.parts);
+      if (invalid) throw new ApiError(`Proof build: ${invalid}`, 400);
       if (!unassistedSafe(req.level)) {
         throw new ApiError('The rocket delivers with no parts. Make it a puzzle!', 422);
       }
