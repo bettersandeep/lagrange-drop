@@ -292,10 +292,12 @@ function flairFor(deliveries: number, streak: number): FlairLabel {
 
 // ---------- daily post ----------
 
-async function ensureDailyPost(dayKey: string): Promise<string> {
+async function ensureDailyPost(dayKey: string, force = false): Promise<string> {
   const key = `dailypost:${dayKey}`;
-  const existing = await redis.get(key);
-  if (existing) return existing;
+  if (!force) {
+    const existing = await redis.get(key);
+    if (existing) return existing;
+  }
   const level = dailyLevel(dayKey);
   const biome = biomeOf(level.biome);
   const post = await reddit.submitCustomPost({
@@ -667,7 +669,7 @@ app.post('/internal/on-app-install', async (c) => {
 
 app.post('/internal/menu/post-create', async (c) => {
   try {
-    return c.json({ navigateTo: await ensureDailyPost(dayKeyOf()) });
+    return c.json({ navigateTo: await ensureDailyPost(dayKeyOf(), true) });
   } catch (err) {
     console.error('menu post-create failed', err);
     return c.json({ showToast: 'Could not create the post. Check the app logs.' });

@@ -1,6 +1,9 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
   "name": "lagrange-drop",
+  "marketingAssets": {
+    "icon": "docs/icon.png"
+  },
   "post": {
     "dir": "dist/client",
     "entrypoints": {
