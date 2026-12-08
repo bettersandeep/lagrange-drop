@@ -79,10 +79,13 @@ export function UgcEditor({ level, verified, onLevel, onPublish, onOpen, onExit 
     <aside className={`ugc panel ${open ? '' : 'collapsed'}`}>
       <div className="ugc-head">
         <button className="ugc-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-          Course Builder <span className="caret">{open ? '▾' : '▸'}</span>
+          <span className="caret">
+            <Icon size={14}>{open ? UI_GLYPH.chevronDown : UI_GLYPH.chevronRight}</Icon>
+          </span>
+          Course Builder
         </button>
         {verified ? <span className="badge ok">Verified</span> : <span className="badge warn">Not verified</span>}
-        <button className="icon-btn" onClick={onExit} aria-label="Exit builder" title="Exit builder">
+        <button className="switch" onClick={onExit} aria-label="Exit builder" title="Exit builder">
           <Icon size={18}>{UI_GLYPH.close}</Icon>
         </button>
       </div>
@@ -113,7 +116,7 @@ export function UgcEditor({ level, verified, onLevel, onPublish, onOpen, onExit 
               disabled={level.asteroids.length === 0}
               onClick={() => edit({ ...level, asteroids: level.asteroids.slice(0, -1) })}
             >
-              −
+              -
             </button>
             <b>{level.asteroids.length}</b>
             <button className="btn btn-small" disabled={level.asteroids.length >= MAX_ASTEROIDS} onClick={addAsteroid}>
@@ -123,12 +126,20 @@ export function UgcEditor({ level, verified, onLevel, onPublish, onOpen, onExit 
 
           <div className="ugc-row">
             <span>Launch heading</span>
-            <button className="btn btn-small" onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 23) % 24 } })}>
-              ⟲
+            <button
+              className="btn btn-small"
+              aria-label="Rotate heading -15°"
+              onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 23) % 24 } })}
+            >
+              -15
             </button>
-            <b>{level.launch.rot * 15}°</b>
-            <button className="btn btn-small" onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 1) % 24 } })}>
-              ⟳
+            <b>{String(level.launch.rot * 15).padStart(3, '0')}°</b>
+            <button
+              className="btn btn-small"
+              aria-label="Rotate heading +15°"
+              onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 1) % 24 } })}
+            >
+              +15
             </button>
           </div>
 

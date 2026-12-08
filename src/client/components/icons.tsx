@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { PartKind } from '../../shared/types';
 
-/** 24x24 line icon. Inherits color from `currentColor`. */
+/** 24x24 technical line glyph. Inherits color from `currentColor`. */
 export function Icon({ children, size = 24 }: { children: ReactNode; size?: number }) {
   return (
     <svg
@@ -10,9 +10,9 @@ export function Icon({ children, size = 24 }: { children: ReactNode; size?: numb
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeWidth={1.5}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
       aria-hidden="true"
     >
       {children}
@@ -21,39 +21,52 @@ export function Icon({ children, size = 24 }: { children: ReactNode; size?: numb
 }
 
 export const PART_GLYPH: Record<PartKind, ReactNode> = {
-  // Ion Gate: octagonal truss frame + ion aperture + forward chevron.
+  // Ion Gate: octagonal truss, ion aperture with crosshair, forward thrust chevron.
   ring: (
     <>
-      <path d="M6 2.5h5l3.5 3.5v12L11 21.5H6L2.5 18V6Z" />
-      <path d="M2.5 6 6 9.5M14.5 6 11 9.5M2.5 18 6 14.5M14.5 18 11 14.5" strokeWidth={1.25} />
-      <circle cx="8.5" cy="12" r="3" />
+      <path d="M6.5 3.5h5L15 7v10l-3.5 3.5h-5L3 17V7Z" />
+      <circle cx="9" cy="12" r="3" />
+      <path d="M9 7.5V9M9 15v1.5M4.5 12H6M12 12h1.5" strokeWidth={1} />
       <path d="M17.5 8.5 21 12l-3.5 3.5" />
     </>
   ),
-  // Moonlet: cratered rocky micro-moon + dashed gravity well.
+  // Moonlet: cratered micro-moon inside a dashed gravity well with cardinal ticks.
   buoy: (
     <>
-      <circle cx="12" cy="12" r="10" strokeDasharray="2 3" strokeWidth={1.25} />
-      <path d="M12 5.5 16.5 7.5 18.5 12 16.5 16.5 12 18.5 7.5 16.5 5.5 12 7.5 7.5Z" />
-      <circle cx="10" cy="10.5" r="1.5" />
-      <circle cx="14.25" cy="14" r="1" />
+      <circle cx="12" cy="12" r="9.5" strokeDasharray="1.5 2.5" strokeWidth={1} />
+      <path d="M12 1v1.5M12 21.5V23M1 12h1.5M21.5 12H23" strokeWidth={1} />
+      <circle cx="12" cy="12" r="5.5" />
+      <circle cx="10.25" cy="10.75" r="1.25" strokeWidth={1} />
+      <circle cx="14" cy="14" r="0.75" strokeWidth={1} />
     </>
   ),
-  // Solar Sail: angled foil panel framed by cross booms.
+  // Solar Sail: square foil on diagonal booms, with the reflection normal.
   sail: (
     <>
-      <path d="M12 2.5 21.5 12 12 21.5 2.5 12Z" />
-      <path d="M12 2.5v19M2.5 12h19" strokeWidth={1.25} />
-      <path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" strokeWidth={1.25} />
+      <path d="M12 4 20 12 12 20 4 12Z" />
+      <path d="M12 2v20M2 12h20" strokeWidth={1} />
+      <path d="M16 8l3.5-3.5M19.5 7.5v-3h-3" />
     </>
   ),
-  // Pulsar: bright core + twin angled emission rings + polar beams.
+  // Pulsar: solid core, two tilted emission rings, polar beams.
   repulsor: (
     <>
-      <circle cx="12" cy="12" r="2.25" fill="currentColor" />
-      <ellipse cx="12" cy="12" rx="9.5" ry="3.5" transform="rotate(-30 12 12)" />
-      <ellipse cx="12" cy="12" rx="9.5" ry="3.5" transform="rotate(30 12 12)" />
-      <path d="M12 1.5v5M12 17.5v5" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+      <ellipse cx="12" cy="12" rx="9.5" ry="3.25" transform="rotate(-30 12 12)" strokeWidth={1.25} />
+      <ellipse cx="12" cy="12" rx="9.5" ry="3.25" transform="rotate(30 12 12)" strokeWidth={1.25} />
+      <path d="M12 1.5v4.5M12 18v4.5" />
+    </>
+  ),
+  // Aerobrake: wispy dust bands around chevrons that bunch up as the craft slows.
+  nebula: (
+    <>
+      <path d="M2 6.5c2.5-1.5 5-1.5 7.5 0s5 1.5 7.5 0" strokeWidth={1} />
+      <path d="M7 17.5c2.5-1.5 5-1.5 7.5 0s5 1.5 7.5 0" strokeWidth={1} />
+      <path d="M3 9.5 5.5 12 3 14.5" />
+      <path d="M9 9.5 11.5 12 9 14.5" strokeOpacity={0.8} />
+      <path d="M13.5 9.5 16 12l-2.5 2.5" strokeOpacity={0.6} />
+      <path d="M17 9.5 19.5 12 17 14.5" strokeOpacity={0.4} />
+      <path d="M21.5 9v6" />
     </>
   ),
 };
@@ -88,7 +101,7 @@ export const UI_GLYPH = {
   ),
   satellite: (
     <>
-      <rect x="9.5" y="9.5" width="5" height="5" rx="0.5" />
+      <rect x="9.5" y="9.5" width="5" height="5" />
       <path d="M3 9.5h4.5v5H3ZM16.5 9.5H21v5h-4.5ZM7.5 12h2M14.5 12h2M12 9.5V6.5M10.5 5h3" />
     </>
   ),
@@ -105,9 +118,11 @@ export const UI_GLYPH = {
     <>
       <circle cx="12" cy="12" r="9" />
       <path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.6" />
-      <path d="M12 17h.01" strokeWidth={2.5} />
+      <rect x="11.25" y="16.25" width="1.5" height="1.5" fill="currentColor" stroke="none" />
     </>
   ),
   trash: <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
+  chevronDown: <path d="M7 10l5 5 5-5" />,
+  chevronRight: <path d="M10 7l5 5-5 5" />,
 };

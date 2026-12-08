@@ -12,7 +12,7 @@ import type {
   SimResult,
 } from '../shared/types';
 import * as api from './api';
-import { isMusicEnabled, isMuted, setMusicEnabled, toggleMute, unlockAudio } from './audio/synth';
+import { isMusicEnabled, isMuted, playNebula, setMusicEnabled, toggleMute, unlockAudio } from './audio/synth';
 import { FeedSplash } from './components/FeedSplash';
 import { GameHUD, PART_INFO, type Phase } from './components/GameHUD';
 import { TUTORIAL_KEY, TutorialModal } from './components/TutorialModal';
@@ -84,6 +84,7 @@ export function App() {
   const [board, setBoard] = useState(false);
   const [ugc, setUgc] = useState<Ugc | null>(null);
   const [tutorial, setTutorial] = useState(false);
+  const [pan, setPan] = useState(0);
 
   // The scene lives outside React: created once, never re-rendered. Its callbacks go through
   // `handlers`, which always points at the latest render's closures.
@@ -93,6 +94,9 @@ export function App() {
       onPartsChange: (p) => handlers.current?.partsChange(p),
       onSelectPart: setSelected,
       onHoverDebris: setHover,
+      onRocketEvent: (e) => {
+        if (e.type === 'nebula') playNebula();
+      },
       onSimEnd: (r) => handlers.current?.simEnd(r),
       onLevelEdit: (l) => handlers.current?.levelEdit(l),
     });
@@ -173,6 +177,11 @@ export function App() {
     setPhase('build');
     setStatus(null);
     setWin(null);
+  };
+
+  const panTo = (v: number) => {
+    setPan(v);
+    scene().setPanX(v);
   };
 
   const mute = () => setMutedState(toggleMute());
@@ -304,10 +313,10 @@ export function App() {
 
   const level = ugc?.level ?? init?.level;
   const title = ugc
-    ? 'Course Builder'
+    ? 'LD-BUILD'
     : init?.isUgcPost
-      ? `Custom · u/${init.ugcAuthor ?? 'unknown'}`
-      : `Day #${init?.level.dayNumber ?? ''}`;
+      ? `u/${init.ugcAuthor ?? 'unknown'}`
+      : `LD-${String(init?.level.dayNumber ?? 0).padStart(2, '0')}`;
 
   return (
     <div className="app">
@@ -332,6 +341,8 @@ export function App() {
           hover={hover}
           showHint={!placedOnce}
           ugc={inUgc}
+          pan={pan}
+          onPan={panTo}
           onTool={pickTool}
           onRotate={(steps) => scene().rotateSelected(steps)}
           onAngle={(deg) => scene().setSelectedAngle((deg * Math.PI) / 180)}

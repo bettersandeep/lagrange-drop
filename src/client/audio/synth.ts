@@ -167,6 +167,15 @@ export function playRepulsor(): void {
   tone({ type: 'sine', freq: 660, freqEnd: 220, dur: 0.3, gain: 0.12 });
 }
 
+/** Airy filtered-noise swell with a warm Fmaj9 shimmer: aerobraking through a nebula. */
+export function playNebula(): void {
+  noise({ dur: 0.9, gain: 0.14, filter: 'bandpass', freq: 600, freqEnd: 2400, q: 0.8, attack: 0.18 });
+  noise({ dur: 0.7, gain: 0.04, filter: 'highpass', freq: 6000, attack: 0.25 });
+  [65, 69, 72, 76, 79].forEach((n, i) =>
+    tone({ type: 'sine', freq: midi(n), at: i * 0.05, dur: 0.9, gain: 0.05, attack: 0.15, detune: (i % 2 ? 1 : -1) * 7 }),
+  );
+}
+
 /** Springy boing + clink. */
 export function playDebrisBounce(): void {
   tone({ type: 'triangle', freq: 300, freqEnd: 700, dur: 0.14, gain: 0.22 });

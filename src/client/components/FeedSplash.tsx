@@ -13,7 +13,7 @@ export function FeedSplash({ init, onPlay }: Props) {
     <div className="splash">
       <div className="splash-card panel">
         <div className="splash-kicker">
-          {init.isUgcPost ? `Custom orbit by u/${init.ugcAuthor ?? 'unknown'}` : `Day #${level.dayNumber}`}
+          {init.isUgcPost ? `Custom orbit by u/${init.ugcAuthor ?? 'unknown'}` : `DAY ${String(level.dayNumber).padStart(2, '0')}`}
           <span className={`badge biome-${level.biome}`}>{biomeOf(level.biome).name}</span>
         </div>
         <h1 className="splash-title">Lagrange Drop</h1>

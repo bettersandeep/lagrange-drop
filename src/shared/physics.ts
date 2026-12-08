@@ -25,6 +25,15 @@ export const FIELD_RADIUS = 5;
 export const DEBRIS_RADIUS = 0.4;
 export const DEBRIS_RESTITUTION = 0.9;
 export const PREVIEW_SECONDS = 2.5;
+export const NEBULA_RADIUS = 1.65;
+/** Per-step velocity factor inside a nebula (aerobraking). */
+export const NEBULA_DRAG = 0.988;
+export const ROCKET_RADIUS = 0.15;
+/** Launch pad height above the planet surface. */
+export const LAUNCH_ALTITUDE = 0.45;
+export const LAUNCH_PAD_RADIUS = 0.35;
+/** Steps after lift-off during which an outward-moving rocket ignores the planet collider. */
+export const LAUNCH_GRACE_STEPS = 18;
 /** Asteroid `mu` = radius^2 * scale (mass grows with the rock's size). */
 export const ASTEROID_GRAVITY_SCALE = 10;
 /** Plummer softening (squared): keeps the pull finite and smooth on grazing passes. */
@@ -62,6 +71,14 @@ const dist2 = (x: number, z: number, p: Vec2) => (x - p.x) * (x - p.x) + (z - p.
 export const partsCost = (parts: readonly Part[]) =>
   parts.reduce((sum, p) => sum + PART_COSTS[p.kind], 0);
 
+/** Moves the launch onto the planet surface along its current bearing (+X if at the origin). */
+export function snapLaunch(level: Level): Level['launch'] {
+  const { x, z } = level.launch;
+  const r = Math.sqrt(x * x + z * z);
+  const k = (level.planet.radius + LAUNCH_ALTITUDE) / (r || 1);
+  return r ? { ...level.launch, x: x * k, z: z * k } : { ...level.launch, x: k, z: 0 };
+}
+
 export interface SimOptions {
   maxTime?: number;
   sampleEvery?: number;
@@ -71,12 +88,13 @@ export function simulate(level: Level, parts: readonly Part[], opts: SimOptions 
   const maxSteps = Math.round((opts.maxTime ?? level.maxTime) * HZ);
   const every = opts.sampleEvery ?? 1;
   const { mu, radius: planetR } = level.planet;
-  const { station, asteroids, debris, bounds } = level;
+  const { station, asteroids, debris, bounds, launch } = level;
   const wells = asteroids.map((a) => ({ x: a.x, z: a.z, mu: asteroidMu(a) }));
   const fields = parts.filter((p) => p.kind === 'buoy' || p.kind === 'repulsor');
   const gates = parts
     .filter((p) => p.kind === 'ring' || p.kind === 'sail')
     .map((p) => ({ p, d: dir(p.rot), last: -Infinity }));
+  const nebulae = parts.filter((p) => p.kind === 'nebula').map((p) => ({ p, inside: false }));
 
   const ld = dir(level.launch.rot);
   let x = level.launch.x;
@@ -131,6 +149,18 @@ export function simulate(level: Level, parts: readonly Part[], opts: SimOptions 
       vx *= k;
       vz *= k;
     }
+
+    // Nebulae: aerobraking drag while inside; one event per entry.
+    for (const n of nebulae) {
+      const inside = dist2(x, z, n.p) < NEBULA_RADIUS * NEBULA_RADIUS;
+      if (inside) {
+        vx *= NEBULA_DRAG;
+        vz *= NEBULA_DRAG;
+        if (!n.inside) events.push({ step, type: 'nebula', ref: n.p.id, x, z });
+      }
+      n.inside = inside;
+    }
+
     const px = x;
     const pz = z;
     x += vx * DT;
@@ -180,8 +210,13 @@ export function simulate(level: Level, parts: readonly Part[], opts: SimOptions 
       events.push({ step, type: 'debris', ref: b.id, x, z });
     }
 
+    // The rocket lifts off from the surface: only an outward-moving rocket in the first few steps
+    // may overlap the planet. After that, the planet and the launch pad are solid.
     const r = Math.sqrt(x * x + z * z);
-    if (r < planetR || asteroids.some((a) => dist2(x, z, a) < a.radius * a.radius)) {
+    const grace = step < LAUNCH_GRACE_STEPS;
+    const hitPlanet = r < planetR + ROCKET_RADIUS && !(grace && x * vx + z * vz > 0);
+    const hitPad = !grace && dist2(x, z, launch) < LAUNCH_PAD_RADIUS * LAUNCH_PAD_RADIUS;
+    if (hitPlanet || hitPad || asteroids.some((a) => dist2(x, z, a) < a.radius * a.radius)) {
       end('crashed');
     } else if (dist2(x, z, station) < station.radius * station.radius) {
       end('delivered');

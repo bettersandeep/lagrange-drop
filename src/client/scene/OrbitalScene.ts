@@ -2,16 +2,29 @@ import * as THREE from 'three';
 import {
   FIELD_RADIUS,
   HZ,
+  LAUNCH_ALTITUDE,
+  NEBULA_RADIUS,
   asteroidMu,
   RING_HALF_WIDTH,
   SAIL_HALF_LENGTH,
   partsCost,
   previewTrajectory,
   simulate,
+  snapLaunch,
 } from '../../shared/physics';
-import { biomeOf } from '../../shared/levelGen';
+import { biomeOf, debrisLivery } from '../../shared/levelGen';
 import { mulberry32, range } from '../../shared/prng';
-import { PART_COSTS, type BiomeId, type Debris, type Level, type Part, type PartKind, type SimEventType, type SimResult } from '../../shared/types';
+import {
+  PART_COSTS,
+  type BiomeId,
+  type Debris,
+  type DebrisVariant,
+  type Level,
+  type Part,
+  type PartKind,
+  type SimEventType,
+  type SimResult,
+} from '../../shared/types';
 import * as sfx from '../audio/synth';
 
 // ---------------------------------------------------------------------------------------------
@@ -30,7 +43,12 @@ export interface DebrisHover {
   /** Pixel coordinates relative to the scene container's top-left corner. */
   x: number;
   y: number;
+  avatarUrl?: string;
+  accent?: string;
+  variantLabel?: string;
 }
+
+const DEBRIS_LABELS = ['Snapped Solar Wing', 'Cracked Capsule', 'Twisted Dish Antenna', 'Spent Booster Stage'];
 
 export interface OrbitalSceneCallbacks {
   onPartsChange?: (parts: Part[]) => void;
@@ -38,7 +56,7 @@ export interface OrbitalSceneCallbacks {
   onSimEnd?: (result: SimResult) => void;
   onHoverDebris?: (hover: DebrisHover | null) => void;
   onSelectPart?: (part: Part | null) => void;
-  /** UGC mode only: fired after the player drags the launch moon, station, or an asteroid. */
+  /** UGC mode only: fired after the player drags the launch pad, station, or an asteroid. */
   onLevelEdit?: (level: Level) => void;
 }
 
@@ -680,139 +698,242 @@ class Particles {
 // ---------------------------------------------------------------------------------------------
 // Mesh builders
 
-const PART_COLORS: Record<PartKind, number> = { ring: 0x5ee6f0, buoy: 0xffb547, sail: 0xf2c94c, repulsor: 0xa77bff };
+const PART_COLORS: Record<PartKind, number> = { ring: 0x5ee6f0, buoy: 0xffb547, sail: 0xe6f0ff, repulsor: 0xa77bff, nebula: 0x2dd4bf };
 
 interface PartView {
   group: THREE.Group;
-  /** Child spun or pulsed every frame. */
-  spin: THREE.Object3D;
-  halo?: THREE.Mesh;
+  /** Per-frame idle animation. */
+  anim: (t: number, dt: number) => void;
   pulse: number;
 }
+
+/** Thin cylinder from `a` to `b`. */
+function strut(a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 6), mat);
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize());
+  return m;
+}
+
+const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+const glowSide = (color: THREE.ColorRepresentation, opacity: number) => {
+  const m = glow(color, opacity);
+  m.side = THREE.DoubleSide;
+  return m;
+};
+
+const opacityOf = (o: THREE.Object3D) => (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
 
 function buildPart(kind: PartKind): PartView {
   const group = new THREE.Group();
   const color = PART_COLORS[kind];
-  let spin: THREE.Object3D = group;
-  let halo: THREE.Mesh | undefined;
+  const phase = () => group.position.x * 1.7 + group.position.z;
+  let anim: PartView['anim'];
 
   if (kind === 'ring') {
-    // Ion Gate: dark octagonal truss around a glowing ion aperture. The aperture faces local +X
-    // (the boost direction); the chevrons point forward.
+    // Ion Gate: dark-titanium octagonal accelerator frame. The aperture faces local +X (the
+    // boost direction); twin plasma rails run through it and chevrons stream forward.
+    const ti = flat(0x2a2f3a, { metalness: 0.75, roughness: 0.35 });
+    const nodeMat = flat(0x454c5c, { metalness: 0.7, roughness: 0.3 });
     const gate = new THREE.Group();
-    const trussMat = flat(0x2c3242, { metalness: 0.6, roughness: 0.45 });
-    const frame = new THREE.Mesh(new THREE.TorusGeometry(RING_HALF_WIDTH + 0.08, 0.07, 4, 8), trussMat);
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(RING_HALF_WIDTH + 0.08, 0.08, 4, 8), ti);
     frame.rotation.z = Math.PI / 8;
-    const inner = new THREE.Mesh(new THREE.TorusGeometry(RING_HALF_WIDTH - 0.1, 0.035, 4, 8), trussMat);
-    inner.rotation.z = Math.PI / 8;
-    gate.add(frame, inner);
-    const nodeMat = flat(0x4a5266, { metalness: 0.5 });
+    gate.add(frame);
     for (let i = 0; i < 8; i++) {
-      // Radial struts between the two octagons, with a node block on each outer corner.
       const a = (i / 8) * Math.PI * 2;
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.04), trussMat);
-      strut.position.set(Math.cos(a) * (RING_HALF_WIDTH - 0.01), Math.sin(a) * (RING_HALF_WIDTH - 0.01), 0);
-      strut.rotation.z = a - Math.PI / 2;
-      const node = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.16), nodeMat);
+      const node = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.2), nodeMat);
       node.position.set(Math.cos(a) * (RING_HALF_WIDTH + 0.08), Math.sin(a) * (RING_HALF_WIDTH + 0.08), 0);
       node.rotation.z = a;
-      gate.add(strut, node);
+      gate.add(node);
     }
-    const coil = new THREE.Mesh(new THREE.TorusGeometry(RING_HALF_WIDTH - 0.17, 0.03, 8, 48), glow(color, 0.95));
-    const aperture = new THREE.Mesh(
-      new THREE.CircleGeometry(RING_HALF_WIDTH - 0.17, 48),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-    );
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(RING_HALF_WIDTH - 0.06, 0.025, 6, 8), glow(color, 0.9));
+    coil.rotation.z = Math.PI / 8;
+    const aperture = new THREE.Mesh(new THREE.CircleGeometry(RING_HALF_WIDTH - 0.06, 8), glowSide(color, 0.2));
+    aperture.rotation.z = Math.PI / 8;
     gate.add(coil, aperture);
     gate.rotation.y = Math.PI / 2;
     gate.position.y = 0.15;
-    spin = gate;
-    halo = aperture;
-    const chevron = new THREE.Group();
-    const barMat = glow(0xd8fbff, 0.9);
+
+    const rails: THREE.Mesh[] = [];
     for (const s of [1, -1]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.09), barMat);
-      bar.position.set(0, 0, s * 0.15);
-      bar.rotation.y = s * Math.PI * 0.25;
-      chevron.add(bar);
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 0.14), ti);
+      housing.position.set(0.25, 0.05, s * (RING_HALF_WIDTH + 0.02));
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.035, 0.05), glow(0x7df9ff, 0.95));
+      rail.position.set(0.25, 0.115, s * (RING_HALF_WIDTH + 0.02));
+      rails.push(rail);
+      group.add(housing, rail);
     }
-    chevron.position.set(0.55, 0.02, 0);
-    const chevron2 = chevron.clone();
-    chevron2.position.x = 0.95;
-    group.add(gate, chevron, chevron2);
+
+    const chevrons = Array.from({ length: 3 }, () => {
+      const c = new THREE.Group();
+      const mat = glow(0xd8fbff, 0.9);
+      for (const s of [1, -1]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.035, 0.08), mat);
+        bar.position.set(0, 0, s * 0.13);
+        bar.rotation.y = s * Math.PI * 0.25;
+        c.add(bar);
+      }
+      c.position.y = 0.05;
+      group.add(c);
+      return { c, mat };
+    });
+    group.add(gate);
+    anim = (t) => {
+      const ph = phase();
+      gate.position.y = 0.15 + Math.sin(t * 2 + ph) * 0.04;
+      opacityOf(aperture).opacity = 0.16 + 0.08 * Math.sin(t * 4 + ph);
+      for (const r of rails) opacityOf(r).opacity = 0.75 + 0.25 * Math.sin(t * 13 + ph);
+      chevrons.forEach(({ c, mat }, i) => {
+        const k = (t * 0.8 + i / 3) % 1;
+        c.position.x = -0.2 + k * 1.5;
+        mat.opacity = 0.9 * Math.sin(k * Math.PI);
+      });
+    };
   } else if (kind === 'buoy') {
-    // Moonlet: a captured, cratered micro-moon. A faint dashed ring marks its gravity well.
-    const moon = new THREE.Mesh(
-      rockGeometry(0.45, 4242, 0xb3a796),
-      flat(0xffffff, { vertexColors: true, emissive: color, emissiveIntensity: 0.12 }),
-    );
-    moon.position.y = 0.3;
-    spin = moon;
+    // Moonlet: a cratered micro-moon wearing a tilted dusty ring. A dashed amber ring marks its well.
+    const tilt = new THREE.Group();
+    tilt.position.y = 0.32;
+    tilt.rotation.set(0.45, 0, 0.3);
+    const moon = new THREE.Mesh(rockGeometry(0.42, 4242, 0xb3a796, 2), flat(0xffffff, { vertexColors: true, emissive: color, emissiveIntensity: 0.1 }));
+    const dustMat = new THREE.MeshBasicMaterial({ color: 0xe8d7b8, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+    const dust = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.92, 64), dustMat);
+    dust.rotation.x = -Math.PI / 2;
+    const band = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.71, 64), new THREE.MeshBasicMaterial({ color: 0xf6e6c4, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
+    band.rotation.x = -Math.PI / 2;
+    tilt.add(moon, dust, band);
     const well = dashedCircle(1.6, color, 0.45);
     well.position.y = 0.02;
-    group.add(moon, well, flatRing(FIELD_RADIUS - 0.04, FIELD_RADIUS, glow(color, 0.12)));
+    group.add(tilt, well, flatRing(FIELD_RADIUS - 0.04, FIELD_RADIUS, glow(color, 0.12)));
+    anim = (_t, dt) => {
+      moon.rotation.y += dt * 0.5;
+      tilt.rotation.y += dt * 0.15;
+      well.rotation.y -= dt * 0.12;
+    };
   } else if (kind === 'sail') {
-    // Solar Sail: gold Kapton foil spanning the local Z axis (perpendicular to its normal, local
-    // +X), framed by diagonal cross-booms and tilted slightly back.
+    // Solar Sail: an origami diamond of iridescent Mylar spanning local Z (its normal is local +X),
+    // stretched across four carbon-fiber booms from a metallic hub.
     const sail = new THREE.Group();
-    const h = 0.8;
-    const w = SAIL_HALF_LENGTH * 2;
+    const H = 0.6;
+    const W = SAIL_HALF_LENGTH;
+    const center = v3(-0.07, 0, 0); // shallow fold toward the back
+    const tips = [v3(0, H, 0), v3(0, 0, W), v3(0, -H, 0), v3(0, 0, -W)];
+    const verts: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = tips[i]!;
+      const b = tips[(i + 1) % 4]!;
+      verts.push(center.x, center.y, center.z, a.x, a.y, a.z, b.x, b.y, b.z);
+    }
+    const foilGeo = new THREE.BufferGeometry();
+    foilGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    foilGeo.computeVertexNormals();
     const foil = new THREE.Mesh(
-      new THREE.BoxGeometry(0.02, h, w),
-      new THREE.MeshStandardMaterial({
-        color: 0xf2c94c,
-        metalness: 0.9,
-        roughness: 0.18,
-        emissive: 0xb8860b,
-        emissiveIntensity: 0.3,
+      foilGeo,
+      new THREE.MeshPhysicalMaterial({
+        color: 0xe6f0ff,
+        metalness: 0.85,
+        roughness: 0.15,
+        iridescence: 1,
+        iridescenceIOR: 1.4,
+        emissive: 0x6a7ca0,
+        emissiveIntensity: 0.18,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.88,
         flatShading: true,
       }),
     );
-    const boomMat = flat(0xd9dde6, { metalness: 0.6, roughness: 0.35 });
-    const diag = Math.hypot(h, w);
-    for (const s of [1, -1]) {
-      const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, diag, 6), boomMat);
-      boom.position.x = 0.03;
-      boom.rotation.x = s * Math.atan2(w, h);
-      sail.add(boom);
-    }
-    const hub = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), flat(0x6b7088, { metalness: 0.5 }));
-    hub.position.x = 0.04;
-    sail.add(foil, hub);
-    sail.position.y = 0.35;
-    sail.rotation.z = -0.18;
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), flat(0x8a8f9e, { metalness: 0.5 }));
-    mast.position.set(-0.05, 0.25, 0);
-    const normal = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 6), glow(0xfff0b0, 0.85));
+    const carbon = flat(0x111216, { roughness: 0.9 });
+    const hubFront = v3(0.03, 0, 0);
+    for (const tip of tips) sail.add(strut(hubFront, tip.clone().setX(0.015), 0.011, carbon));
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.1, 12).rotateZ(Math.PI / 2), flat(0xc9ced8, { metalness: 0.85, roughness: 0.25 }));
+    hub.position.x = 0.03;
+    const dish = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.05, 10).rotateZ(-Math.PI / 2), flat(0xf4ecd8, { metalness: 0.4 }));
+    dish.position.x = 0.1;
+    sail.add(foil, hub, dish);
+    sail.position.y = 0.64;
+    sail.rotation.z = -0.12;
+    const normal = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 6), glow(0xf4f8ff, 0.8));
     normal.rotation.z = -Math.PI / 2;
-    normal.position.set(0.3, 0.05, 0);
-    group.add(sail, mast, normal);
-    spin = sail;
+    normal.position.set(0.35, 0.08, 0);
+    group.add(sail, normal);
+    anim = (t) => {
+      const ph = phase();
+      sail.rotation.x = Math.sin(t * 1.2 + ph) * 0.05;
+      sail.position.y = 0.64 + Math.sin(t * 1.6 + ph) * 0.03;
+    };
+  } else if (kind === 'nebula') {
+    // Aerobrake: a turning teal gas cloud with sparkling dust motes, filling the drag radius.
+    const cloud = new THREE.Group();
+    const rng = mulberry32(1515);
+    const tones = [color, 0x5eead4, 0x14b8a6];
+    for (let i = 0; i < 11; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = Math.sqrt(rng()) * NEBULA_RADIUS * 0.62;
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(range(rng, 0.3, 0.55), 12, 8), glow(tones[i % 3]!, 0.12));
+      puff.position.set(Math.cos(a) * r, range(rng, 0.12, 0.38), Math.sin(a) * r);
+      puff.scale.y = 0.5;
+      cloud.add(puff);
+    }
+    const motes = new THREE.Group();
+    const moteGeo = new THREE.IcosahedronGeometry(0.03, 0);
+    const moteMat = glow(0xe9fffb, 0.95);
+    for (let i = 0; i < 28; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = Math.sqrt(rng()) * NEBULA_RADIUS * 0.9;
+      const m = new THREE.Mesh(moteGeo, moteMat);
+      m.position.set(Math.cos(a) * r, range(rng, 0.05, 0.5), Math.sin(a) * r);
+      motes.add(m);
+    }
+    const halo = flatRing(NEBULA_RADIUS - 0.05, NEBULA_RADIUS, glow(color, 0.5));
+    const fill = flatRing(0.01, NEBULA_RADIUS, glow(color, 0.05));
+    halo.position.y = fill.position.y = 0.02;
+    group.add(cloud, motes, halo, fill);
+    anim = (t, dt) => {
+      cloud.rotation.y += dt * 0.25;
+      motes.rotation.y -= dt * 0.5;
+      motes.children.forEach((m, i) => m.scale.setScalar(0.5 + 0.7 * Math.abs(Math.sin(t * 2.5 + i * 1.3))));
+      opacityOf(halo).opacity = 0.4 + 0.15 * Math.sin(t * 2 + phase());
+    };
   } else {
-    // Pulsar: a tiny, white-hot neutron star with twin tilted emission rings and a radiation pulse.
-    const star = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17, 2), new THREE.MeshBasicMaterial({ color: 0xf4eeff }));
-    const corona = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 14), glow(color, 0.35));
-    star.add(core, corona);
+    // Pulsar: a white-violet neutron star spinning a tilted magnetic axis, sweeping twin
+    // lighthouse jets, with violet shock waves rolling outward.
+    const spinner = new THREE.Group();
+    spinner.position.y = 0.4;
+    const tilted = new THREE.Group();
+    tilted.rotation.z = 0.5;
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 2), new THREE.MeshBasicMaterial({ color: 0xf7f2ff }));
+    tilted.add(core, new THREE.Mesh(new THREE.SphereGeometry(0.27, 20, 14), glow(color, 0.45)), new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 14), glow(0x7c4dff, 0.15)));
+    const len = 1.25;
     for (const s of [1, -1]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.025, 6, 48), glow(s > 0 ? 0xd9c8ff : color, 0.85));
-      ring.rotation.set(Math.PI / 2 + s * 0.55, 0, s * 0.35);
-      star.add(ring);
+      const jet = new THREE.Group();
+      jet.add(
+        new THREE.Mesh(new THREE.ConeGeometry(0.24, len, 20, 1, true).rotateX(Math.PI).translate(0, len / 2, 0), glowSide(0xd9c8ff, 0.28)),
+        new THREE.Mesh(new THREE.ConeGeometry(0.07, len * 0.85, 12, 1, true).rotateX(Math.PI).translate(0, (len * 0.85) / 2, 0), glowSide(0xffffff, 0.55)),
+      );
+      if (s < 0) jet.rotation.x = Math.PI;
+      tilted.add(jet);
     }
-    for (const s of [1, -1]) {
-      const beam = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.7, 10, 1, true), glow(0xe6dcff, 0.5));
-      beam.position.y = s * 0.45;
-      beam.rotation.x = s > 0 ? Math.PI : 0;
-      star.add(beam);
-    }
-    star.position.y = 0.3;
-    star.rotation.z = 0.35; // magnetic axis offset from the spin axis, like a real pulsar
-    spin = star;
-    halo = flatRing(0.55, 0.7, glow(color, 0.6));
-    halo.position.y = 0.02;
-    group.add(star, halo, flatRing(FIELD_RADIUS - 0.04, FIELD_RADIUS, glow(color, 0.12)));
+    spinner.add(tilted);
+    const waves = Array.from({ length: 3 }, () => {
+      const w = flatRing(0.4, 0.47, glow(color, 0.5));
+      w.position.y = 0.02;
+      group.add(w);
+      return w;
+    });
+    group.add(spinner, flatRing(FIELD_RADIUS - 0.04, FIELD_RADIUS, glow(color, 0.12)));
+    anim = (t, dt) => {
+      spinner.rotation.y += dt * 3;
+      spinner.position.y = 0.4 + Math.sin(t * 2) * 0.06;
+      core.scale.setScalar(1 + 0.12 * Math.sin(t * 18));
+      waves.forEach((w, i) => {
+        const k = (t * 0.6 + i / 3) % 1;
+        w.scale.setScalar(1 + k * 4);
+        opacityOf(w).opacity = 0.45 * (1 - k);
+      });
+    };
   }
-  return { group, spin, halo, pulse: 0 };
+  return { group, anim, pulse: 0 };
 }
 
 const AIM_COLOR = 0xf59e0b;
@@ -853,49 +974,229 @@ function buildAimHandle(): { group: THREE.Group; knob: THREE.Group } {
 }
 
 function buildRocket(): { group: THREE.Group; flame: THREE.Mesh } {
-  // Local +X is forward.
+  // Local +X is forward. Porcelain fuselage, orangered nose and fins, and a little antenna with a glowing orb.
   const group = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.6, 10), flat(0xe8574b, { roughness: 0.6 }));
-  body.rotation.z = -Math.PI / 2;
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 10), flat(0xfff1d6));
-  nose.rotation.z = -Math.PI / 2;
-  nose.position.x = 0.47;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.08, 10), flat(0xfff1d6));
-  band.rotation.z = -Math.PI / 2;
-  band.position.x = 0.12;
-  const porthole = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), flat(0x7fd8ff, { emissive: 0x2a7aa0, emissiveIntensity: 0.6 }));
-  porthole.position.set(0.05, 0.17, 0);
-  const finMat = flat(0x4fb3bf);
+  const porcelain = flat(0xf5f4f0, { roughness: 0.4, metalness: 0.1 });
+  const orangered = flat(0xff4500, { roughness: 0.5, emissive: 0xff4500, emissiveIntensity: 0.15 });
+  const graphite = flat(0x2b2d33, { metalness: 0.6, roughness: 0.4 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.62, 16).rotateZ(-Math.PI / 2), porcelain);
+  body.position.x = 0.02;
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 16).rotateZ(-Math.PI / 2), graphite);
+  collar.position.x = 0.35;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.4, 16).rotateZ(-Math.PI / 2), orangered);
+  nose.position.x = 0.58;
+  const porthole = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), flat(0x7fd8ff, { emissive: 0x2a7aa0, emissiveIntensity: 0.7 }));
+  porthole.position.set(0.12, 0.165, 0);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.014, 6, 16).rotateX(Math.PI / 2), graphite);
+  rim.position.set(0.12, 0.18, 0);
+  // Swept fins: root along the hull, tip trailing back.
+  const finShape = new THREE.Shape();
+  finShape.moveTo(0, 0);
+  finShape.lineTo(0.14, 0);
+  finShape.lineTo(-0.08, 0.2);
+  finShape.lineTo(-0.2, 0.2);
+  finShape.closePath();
+  const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.035, bevelEnabled: false }).translate(0, 0, -0.0175);
   for (let i = 0; i < 3; i++) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.04), finMat);
-    const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
-    fin.position.set(-0.24, Math.sin(a) * 0.22, Math.cos(a) * 0.22);
-    fin.rotation.x = -a + Math.PI / 2;
-    group.add(fin);
+    const mount = new THREE.Group();
+    const fin = new THREE.Mesh(finGeo, orangered);
+    fin.position.set(-0.14, 0.18, 0);
+    mount.add(fin);
+    mount.rotation.x = (i / 3) * Math.PI * 2 + Math.PI / 2;
+    group.add(mount);
   }
-  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.1, 10), flat(0x3a3f55));
-  nozzle.rotation.z = -Math.PI / 2;
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.12, 14).rotateZ(-Math.PI / 2), graphite);
   nozzle.position.x = -0.35;
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.4, 10), glow(0xffa340, 0.9));
+  // Bent antenna wire from the nose tip, curling up to a tiny glowing orb.
+  const wire = new THREE.CatmullRomCurve3([v3(0.76, 0, 0), v3(0.85, 0.05, 0), v3(0.9, 0.15, 0), v3(0.87, 0.24, 0)]);
+  const antenna = new THREE.Mesh(new THREE.TubeGeometry(wire, 16, 0.009, 5), graphite);
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff1e6 }));
+  orb.position.set(0.87, 0.26, 0);
+  orb.add(new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8), glow(0xff7a3d, 0.5)));
+  // Thruster: outer flame, hot core, and a warm glow at the nozzle. All children hide with the flame.
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.5, 12), glow(0xffa340, 0.9));
   flame.rotation.z = Math.PI / 2;
-  flame.position.x = -0.55;
-  group.add(body, nose, band, porthole, nozzle, flame);
+  flame.position.x = -0.66;
+  const core = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 10), glow(0xfff4d6, 0.95));
+  core.position.y = -0.08;
+  const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), glow(0xff8a3d, 0.45));
+  bloom.position.y = -0.22;
+  flame.add(core, bloom);
+  group.add(body, collar, nose, porthole, rim, nozzle, antenna, orb, flame);
   return { group, flame };
 }
 
-function buildSatellite(): THREE.Group {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), flat(0xd9d4c7, { metalness: 0.3 })));
-  const panelMat = flat(0x3d6fb6, { emissive: 0x1a3060, emissiveIntensity: 0.4 });
-  for (const s of [1, -1]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.16), panelMat);
-    p.position.x = s * 0.28;
-    g.add(p);
+/**
+ * Launch gantry anchored on the planet surface. Local +X points radially outward and the origin is
+ * the rocket's pad point, LAUNCH_ALTITUDE above the surface. `rail` is yawed to the launch heading.
+ */
+function buildLaunchPad(): { group: THREE.Group; rail: THREE.Group; arrow: THREE.Mesh; beacon: THREE.Mesh } {
+  const group = new THREE.Group();
+  const concrete = flat(0x4a4f5e, { roughness: 0.95 });
+  const steel = flat(0x8d93a3, { metalness: 0.6, roughness: 0.4 });
+  const hazard = flat(0xff4500, { emissive: 0xff4500, emissiveIntensity: 0.6 });
+  const s = -LAUNCH_ALTITUDE;
+  const footing = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.9, 1.1), concrete);
+  footing.position.x = s - 0.04; // half sunk into the ground
+  const pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.34), steel);
+  pedestal.position.x = s + 0.13;
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 20).rotateZ(-Math.PI / 2), steel);
+  deck.position.x = -0.27;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.025, 6, 28).rotateY(Math.PI / 2), hazard);
+  ring.position.x = -0.24;
+  group.add(footing, pedestal, deck, ring);
+  // Service tower beside the rocket, with an umbilical arm and a blinking beacon.
+  const top = 0.5;
+  for (const y of [0.08, -0.08]) group.add(strut(v3(s, y, 0.5), v3(top, y, 0.5), 0.02, steel));
+  for (let x = s + 0.12; x < top; x += 0.16) group.add(strut(v3(x, 0.08, 0.5), v3(x + 0.16, -0.08, 0.5), 0.012, steel));
+  group.add(strut(v3(0.15, 0, 0.5), v3(0.15, 0, 0.22), 0.018, hazard));
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff5a1f }));
+  beacon.position.set(top + 0.05, 0, 0.5);
+  group.add(beacon);
+  // Glowing rail under the rocket plus a heading arrow ahead of it.
+  const rail = new THREE.Group();
+  for (const z of [0.12, -0.12]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.03, 0.035), glow(0xff7a3d, 0.85));
+    bar.position.set(0.05, -0.23, z);
+    rail.add(bar);
   }
-  const dish = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.1, 6), flat(0xf4ecd8));
-  dish.position.y = 0.14;
-  g.add(dish);
-  return g;
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.09);
+  shape.lineTo(1.1, -0.09);
+  shape.lineTo(1.1, -0.28);
+  shape.lineTo(1.6, 0);
+  shape.lineTo(1.1, 0.28);
+  shape.lineTo(1.1, 0.09);
+  shape.lineTo(0, 0.09);
+  const arrow = new THREE.Mesh(new THREE.ShapeGeometry(shape), glow(0xffd2a8, 0.55));
+  arrow.rotation.x = -Math.PI / 2;
+  arrow.position.set(0.6, -0.02, 0);
+  rail.add(arrow);
+  group.add(rail);
+  return { group, rail, arrow, beacon };
+}
+
+/** O'Neill torus station: golden hub, spokes, a spinning lit habitation ring, solar arrays, and an emerald docking beacon. */
+function buildStation(sr: number): { group: THREE.Group; spin: THREE.Group; beacon: THREE.Mesh } {
+  const group = new THREE.Group();
+  const gold = flat(0xf4e3b5, { metalness: 0.55, roughness: 0.35, emissive: 0x8a6a2a, emissiveIntensity: 0.25 });
+  const white = flat(0xeef0f4, { metalness: 0.3, roughness: 0.5 });
+  const truss = flat(0x9aa0ad, { metalness: 0.6, roughness: 0.4 });
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.42, 14), gold);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), gold);
+  dome.position.y = 0.21;
+  const dock = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: 0x5cffb0 }));
+  dock.position.y = 0.43;
+  group.add(hub, dome, dock);
+
+  const spin = new THREE.Group();
+  const ringR = sr * 1.25;
+  const hab = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.13, 10, 56).rotateX(Math.PI / 2), white);
+  spin.add(hab);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    spin.add(strut(v3(Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2), v3(Math.cos(a) * (ringR - 0.1), 0, Math.sin(a) * (ringR - 0.1)), 0.035, truss));
+  }
+  const winGeo = new THREE.BoxGeometry(0.07, 0.03, 0.045);
+  const winMat = flat(0xffd58a, { emissive: 0xffb347, emissiveIntensity: 1.5 });
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const w = new THREE.Mesh(winGeo, winMat);
+    w.position.set(Math.cos(a) * ringR, 0.12, Math.sin(a) * ringR);
+    w.rotation.y = -a + Math.PI / 2;
+    spin.add(w);
+  }
+  group.add(spin);
+
+  const panel = flat(0x2a4f9e, { metalness: 0.5, roughness: 0.3, emissive: 0x0f2350, emissiveIntensity: 0.5 });
+  group.add(strut(v3(0, 0.2, 0), v3(0, 0.62, 0), 0.03, truss), strut(v3(-ringR - 0.4, 0.62, 0), v3(ringR + 0.4, 0.62, 0), 0.025, truss));
+  for (const s of [1, -1]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.02, 0.38), panel);
+    p.position.set(s * (ringR - 0.05), 0.62, 0);
+    group.add(p);
+  }
+
+  const beacon = new THREE.Mesh(new THREE.TorusGeometry(ringR + 0.32, 0.035, 8, 72).rotateX(Math.PI / 2), glow(0x34f5a0, 0.8));
+  group.add(beacon, flatRing(sr - 0.04, sr + 0.04, glow(0x9cf5c8, 0.35)));
+  return { group, spin, beacon };
+}
+
+const DEBRIS_SPIN = [0.9, 1.3, 0.8, 2.0];
+
+/** Visibly broken wreckage, tinted with the player's livery. Fits within DEBRIS_RADIUS. */
+function buildDebris(variant: DebrisVariant, accentHex: string): { group: THREE.Group; spark?: THREE.Mesh } {
+  const g = new THREE.Group();
+  const accent = flat(accentHex, { emissive: accentHex, emissiveIntensity: 0.25 });
+  const hull = flat(0xbab4a8, { metalness: 0.35, roughness: 0.6 });
+  const char = flat(0x2a2522, { roughness: 1, side: THREE.DoubleSide });
+  const dark = flat(0x1c1d22, { metalness: 0.4, side: THREE.DoubleSide });
+  const solar = flat(0x3d6fb6, { emissive: 0x1a3060, emissiveIntensity: 0.4, metalness: 0.4 });
+  let spark: THREE.Mesh | undefined;
+
+  if (variant === 0) {
+    // Snapped Solar Wing: kinked bus, one stub wing, one jagged wing dangling from its hinge.
+    const a = piece(new THREE.BoxGeometry(0.15, 0.16, 0.16), hull, -0.06, 0, 0, 0.12);
+    const b = piece(new THREE.BoxGeometry(0.12, 0.15, 0.15), hull, 0.07, 0.02, 0, -0.25);
+    b.rotation.y = 0.15;
+    const stripe = piece(new THREE.BoxGeometry(0.03, 0.165, 0.165), accent, -0.02, 0.005, 0, 0.12);
+    const stub = piece(new THREE.BoxGeometry(0.13, 0.012, 0.14), solar, -0.2, -0.01, 0, 0.12);
+    const jag = new THREE.Shape();
+    jag.moveTo(0, -0.07);
+    jag.lineTo(0.26, -0.07);
+    jag.lineTo(0.3, -0.02);
+    jag.lineTo(0.24, 0);
+    jag.lineTo(0.31, 0.03);
+    jag.lineTo(0.22, 0.07);
+    jag.lineTo(0, 0.07);
+    const hinge = new THREE.Group();
+    hinge.position.set(0.13, -0.02, 0);
+    hinge.rotation.set(0.4, 0.2, -0.9);
+    hinge.add(new THREE.Mesh(new THREE.ExtrudeGeometry(jag, { depth: 0.012, bevelEnabled: false }).rotateX(Math.PI / 2), solar));
+    spark = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd08a }));
+    spark.add(new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), glow(0xff6a00, 0.55)));
+    spark.position.copy(hinge.position);
+    g.add(a, b, stripe, stub, hinge, spark);
+  } else if (variant === 1) {
+    // Cracked Capsule: a torn, charred shell with a livery stripe and a scorched heat-shield shard.
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.22, 0.26, 12, 1, true, 0, 4.4), char);
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.176, 0.19, 0.045, 12, 1, true, 0.3, 3.4), flat(accentHex, { emissive: accentHex, emissiveIntensity: 0.25, side: THREE.DoubleSide }));
+    stripe.position.y = -0.03;
+    const shield = new THREE.Mesh(new THREE.CircleGeometry(0.22, 12, 0.5, 3.4).rotateX(Math.PI / 2), flat(0x14100e, { emissive: 0xff4a1a, emissiveIntensity: 0.25, side: THREE.DoubleSide }));
+    shield.position.y = -0.14;
+    g.add(shell, stripe, shield);
+    for (const [x, y, z] of [[0.2, 0.1, 0.08], [-0.16, 0.16, -0.1], [0.12, -0.18, -0.14]] as const) g.add(piece(new THREE.TetrahedronGeometry(0.045), char, x, y, z, x * 9));
+    g.rotation.set(0.6, 0, 0.4);
+  } else if (variant === 2) {
+    // Twisted Dish: a bent, torn parabolic dish on a snapped strut with a dangling wire.
+    const pts = Array.from({ length: 9 }, (_, i) => new THREE.Vector2((i / 8) * 0.26, ((i / 8) * 0.26) ** 2 * 2.2));
+    const dish = new THREE.Mesh(new THREE.LatheGeometry(pts, 16, 0.4, 5.2), flat(0xd9d4c7, { metalness: 0.4, side: THREE.DoubleSide }));
+    dish.add(piece(new THREE.TorusGeometry(0.26, 0.012, 4, 20, 3).rotateX(Math.PI / 2), accent, 0, 0.149, 0));
+    dish.rotation.set(0.6, 0, 0.35);
+    dish.scale.set(1, 1, 0.72);
+    dish.position.y = 0.04;
+    const tip = v3(0.12, 0.2, -0.02);
+    g.add(dish, strut(v3(0, 0.05, 0), v3(0.05, 0.16, 0.03), 0.01, dark), strut(v3(0.05, 0.16, 0.03), tip, 0.01, dark), piece(new THREE.SphereGeometry(0.025, 8, 6), accent, tip.x, tip.y, tip.z));
+    const snap = v3(0.03, -0.2, 0.04);
+    g.add(strut(v3(0, 0.02, 0), snap, 0.025, dark), piece(new THREE.ConeGeometry(0.028, 0.05, 5), dark, snap.x, snap.y - 0.02, snap.z, Math.PI));
+    const wire = new THREE.CatmullRomCurve3([snap, v3(0.08, -0.27, 0.02), v3(0.04, -0.33, -0.03), v3(0.09, -0.38, 0)]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(wire, 16, 0.006, 4), accent));
+  } else {
+    // Spent Booster: a scorched tank with a livery band and a torn, crooked nozzle.
+    const front = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.24, 14).rotateZ(Math.PI / 2), hull);
+    front.position.x = 0.09;
+    const rear = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.18, 14).rotateZ(Math.PI / 2), char);
+    rear.position.x = -0.12;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.05, 14).rotateZ(Math.PI / 2), accent);
+    band.position.x = 0.05;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2), hull);
+    cap.position.x = 0.21;
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.13, 0.14, 12, 1, true, 0, 4.6).rotateZ(-Math.PI / 2), dark);
+    nozzle.position.x = -0.27;
+    nozzle.rotation.y = 0.35;
+    nozzle.scale.set(1, 1, 0.7);
+    g.add(front, rear, band, cap, nozzle);
+  }
+  return { group: g, spark };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -915,8 +1216,16 @@ type Drag =
 interface DebrisView {
   group: THREE.Group;
   sat: THREE.Group;
+  spark?: THREE.Mesh;
   spawn: number;
   spinAxis: THREE.Vector3;
+  spinRate: number;
+}
+
+/** Variant and livery for a debris entry, falling back to the user's deterministic look. */
+function debrisLook(d: Debris): { variant: DebrisVariant; accent: string } {
+  const fallback = debrisLivery(d.user);
+  return { variant: d.variant ?? fallback.variant, accent: d.accent ?? fallback.accent };
 }
 
 const TAP_SLOP = 6;
@@ -1056,10 +1365,8 @@ export class OrbitalScene {
   // Level-dependent views.
   private planet: THREE.Mesh | null = null;
   private clouds: THREE.Group | null = null;
-  private launchGroup: THREE.Group | null = null;
-  private launchArrow: THREE.Mesh | null = null;
-  private stationGroup: THREE.Group | null = null;
-  private stationRings: THREE.Mesh[] = [];
+  private launchPad: ReturnType<typeof buildLaunchPad> | null = null;
+  private station: ReturnType<typeof buildStation> | null = null;
   private asteroids: { group: THREE.Group; rock: THREE.Mesh; well: THREE.LineLoop }[] = [];
   private readonly partViews = new Map<string, PartView>();
   private readonly debrisViews = new Map<string, DebrisView>();
@@ -1088,7 +1395,7 @@ export class OrbitalScene {
   private squash = 0;
 
   // Camera.
-  private cam = { az: 0.5, polar: 0.9, dist: 40, tAz: 0.5, tPolar: 0.9, tDist: 40, fit: 40 };
+  private cam = { az: 0.5, polar: 0.9, dist: 40, tAz: 0.5, tPolar: 0.9, tDist: 40, fit: 40, pan: 0, tPan: 0 };
   private shake = 0;
 
   // Input.
@@ -1210,6 +1517,11 @@ export class OrbitalScene {
     this.debrisGroup.visible = show;
     if (!show) this.setHoveredDebris(null);
     this.updatePreview();
+  }
+
+  /** Horizontal camera pan, -1 (left) .. 1 (right). */
+  setPanX(v: number): void {
+    this.cam.tPan = Math.max(-1, Math.min(1, v));
   }
 
   setActiveTool(kind: PartKind | null): void {
@@ -1419,43 +1731,11 @@ export class OrbitalScene {
     this.clouds.rotation.z = 0.25;
     this.world.add(this.clouds);
 
-    // Launch moon + pad + fixed heading arrow.
-    this.launchGroup = new THREE.Group();
-    const moon = new THREE.Mesh(rockGeometry(0.55, 1969, 0xcfc8bb), flat(0xffffff, { vertexColors: true }));
-    moon.position.set(-0.75, -0.25, 0);
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.1, 8), flat(0x6b7088, { metalness: 0.2 }));
-    pad.position.set(-0.3, -0.2, 0);
-    pad.rotation.z = Math.PI / 2;
-    const arrowShape = new THREE.Shape();
-    arrowShape.moveTo(0, -0.09);
-    arrowShape.lineTo(1.1, -0.09);
-    arrowShape.lineTo(1.1, -0.28);
-    arrowShape.lineTo(1.6, 0);
-    arrowShape.lineTo(1.1, 0.28);
-    arrowShape.lineTo(1.1, 0.09);
-    arrowShape.lineTo(0, 0.09);
-    this.launchArrow = new THREE.Mesh(new THREE.ShapeGeometry(arrowShape), glow(0xfff1b0, 0.55));
-    this.launchArrow.rotation.x = -Math.PI / 2;
-    this.launchArrow.position.set(0.5, -0.02, 0);
-    this.launchGroup.add(moon, pad, this.launchArrow);
-    this.launchGroup.position.set(level.launch.x, 0, level.launch.z);
-    this.launchGroup.rotation.y = yawOf(level.launch.rot);
-    this.world.add(this.launchGroup);
-
-    // Delivery station: hub + two spinning docking rings + soft glow.
-    this.stationGroup = new THREE.Group();
-    const sr = level.station.radius;
-    const ringMat = flat(0x9cf5c8, { emissive: 0x5fe8a8, emissiveIntensity: 0.9, roughness: 0.3 });
-    this.stationRings = [
-      new THREE.Mesh(new THREE.TorusGeometry(sr, 0.07, 8, 40), ringMat),
-      new THREE.Mesh(new THREE.TorusGeometry(sr * 0.78, 0.05, 8, 40), ringMat),
-    ];
-    this.stationRings[0]!.rotation.x = Math.PI / 2;
-    const hub = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), flat(0xfff1d6, { emissive: 0xffe0a0, emissiveIntensity: 0.5 }));
-    const aura = new THREE.Mesh(new THREE.SphereGeometry(sr * 1.15, 16, 12), glow(0x5fe8a8, 0.12));
-    this.stationGroup.add(...this.stationRings, hub, aura, flatRing(sr - 0.05, sr + 0.05, glow(0x9cf5c8, 0.5)));
-    this.stationGroup.position.set(level.station.x, 0, level.station.z);
-    this.world.add(this.stationGroup);
+    // Launch gantry on the planet surface, plus the delivery station.
+    this.launchPad = buildLaunchPad();
+    this.station = buildStation(level.station.radius);
+    this.world.add(this.launchPad.group, this.station.group);
+    this.syncLevelMeshes();
 
     // Asteroids: sculpted rock plus a faint dashed ring where their pull reaches WELL_ACCEL.
     const rockMat = flat(0xffffff, { vertexColors: true });
@@ -1506,11 +1786,14 @@ export class OrbitalScene {
       let v = this.debrisViews.get(d.id);
       if (!v) {
         const group = new THREE.Group();
-        const sat = buildSatellite();
+        const { variant, accent } = debrisLook(d);
+        const wreck = buildDebris(variant, accent);
         const label = labelSprite(`u/${d.user}`);
         label.position.y = 0.55;
-        group.add(sat, label);
-        v = { group, sat, spawn: 0, spinAxis: new THREE.Vector3().randomDirection() };
+        group.add(wreck.group, label);
+        // Boosters tumble end over end: spin about an axis perpendicular to the tank (local X).
+        const spinAxis = variant === 3 ? new THREE.Vector3(0, Math.random() - 0.5, 1).normalize() : new THREE.Vector3().randomDirection();
+        v = { group, sat: wreck.group, spark: wreck.spark, spawn: 0, spinAxis, spinRate: DEBRIS_SPIN[variant]! };
         this.debrisViews.set(d.id, v);
         this.debrisGroup.add(group);
       }
@@ -1711,38 +1994,40 @@ export class OrbitalScene {
     if (this.clouds) this.clouds.rotation.y += dt * 0.15;
     this.stars.rotation.y += dt * 0.004;
     this.skyU.uTime.value = t;
-    this.stationRings[0]?.rotation.set(Math.PI / 2, 0, t * 0.8);
-    this.stationRings[1]?.rotation.set(t * 1.3, t * 0.7, 0);
-    if (this.launchArrow) (this.launchArrow.material as THREE.MeshBasicMaterial).opacity = this.mode === 'build' ? 0.35 + 0.25 * Math.sin(t * 3) : 0.12;
+    if (this.station) {
+      this.station.spin.rotation.y += dt * 0.6;
+      const beat = 0.5 + 0.5 * Math.sin(t * 3);
+      this.station.beacon.scale.setScalar(1 + 0.05 * beat);
+      opacityOf(this.station.beacon).opacity = 0.4 + 0.45 * beat;
+    }
+    if (this.launchPad) {
+      opacityOf(this.launchPad.arrow).opacity = this.mode === 'build' ? 0.35 + 0.25 * Math.sin(t * 3) : 0.12;
+      this.launchPad.beacon.visible = t % 1.2 < 0.6;
+    }
     this.asteroids.forEach(({ rock, well }, i) => {
       rock.rotation.x += dt * (0.2 + i * 0.05);
       rock.rotation.y += dt * 0.15;
       well.rotation.y -= dt * 0.12; // dashes circulate slowly
     });
 
-    for (const [id, v] of this.partViews) {
+    for (const v of this.partViews.values()) {
       v.pulse = Math.max(0, v.pulse - dt * 3);
       v.group.scale.setScalar(1 + 0.25 * Math.sin(v.pulse * Math.PI));
-      const p = this.parts.find((q) => q.id === id);
-      if (p?.kind === 'buoy') v.spin.rotation.y += dt * 0.5;
-      else if (p?.kind === 'repulsor') {
-        v.spin.rotation.y += dt * 3;
-        v.spin.position.y = 0.3 + Math.sin(t * 2) * 0.06;
-        const k = (t * 0.8) % 1;
-        v.halo!.scale.setScalar(1 + k * 2.5);
-        (v.halo!.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - k);
-      } else if (p?.kind === 'ring') {
-        v.spin.position.y = 0.15 + Math.sin(t * 2 + p.x) * 0.04;
-        (v.halo!.material as THREE.MeshBasicMaterial).opacity = 0.18 + 0.08 * Math.sin(t * 4 + p.z);
-      }
+      v.anim(t, dt);
     }
 
     for (const v of this.debrisViews.values()) {
       v.spawn = Math.min(1, v.spawn + dt * 1.5);
       const s = v.spawn < 1 ? Math.sin(v.spawn * Math.PI * 0.5) * (1 + 0.3 * Math.sin(v.spawn * Math.PI)) : 1;
+      const ph = v.group.position.x;
       v.group.scale.setScalar(s);
-      v.sat.rotateOnAxis(v.spinAxis, dt * 0.9);
-      v.sat.position.y = Math.sin(t * 1.3 + v.group.position.x) * 0.08;
+      // Uneven tumble: the spin rate wobbles like a damaged, off-balance hull.
+      v.sat.rotateOnAxis(v.spinAxis, dt * v.spinRate * (1 + 0.5 * Math.sin(t * 1.3 + ph)));
+      v.sat.position.y = Math.sin(t * 1.3 + ph) * 0.08;
+      if (v.spark) {
+        v.spark.visible = Math.sin(t * 6 + ph * 3) > 0.55 && Math.random() < 0.7;
+        v.spark.scale.setScalar(0.6 + Math.random() * 0.8);
+      }
     }
 
     const sel = this.parts.find((p) => p.id === this.selectedId);
@@ -1790,9 +2075,14 @@ export class OrbitalScene {
     c.az += (c.tAz - c.az) * k;
     c.polar += (c.tPolar - c.polar) * k;
     c.dist += (c.tDist - c.dist) * k;
+    c.pan += (c.tPan - c.pan) * k;
     const sp = Math.sin(c.polar);
-    this.camera.position.set(c.dist * sp * Math.sin(c.az), c.dist * Math.cos(c.polar), c.dist * sp * Math.cos(c.az));
-    this.camera.lookAt(0, 0, 0);
+    // Pan slides camera and target along the screen's horizontal axis, across +-55% of the bounds.
+    const off = c.pan * (this.level?.bounds ?? 0) * 0.55;
+    const ox = Math.cos(c.az) * off;
+    const oz = -Math.sin(c.az) * off;
+    this.camera.position.set(c.dist * sp * Math.sin(c.az) + ox, c.dist * Math.cos(c.polar), c.dist * sp * Math.cos(c.az) + oz);
+    this.camera.lookAt(ox, 0, oz);
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 1.6);
       const a = this.shake * this.shake * 1.2;
@@ -1813,7 +2103,9 @@ export class OrbitalScene {
     const vHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
     const hHalf = Math.atan(Math.tan(vHalf) * this.camera.aspect);
     this.cam.fit = r / Math.sin(Math.min(vHalf, hHalf));
-    this.cam.tDist = this.cam.fit;
+    // Phones start zoomed in so things are big enough to tap; the pan slider reaches the rest.
+    const narrow = !this.splash && this.container.clientWidth < 720;
+    this.cam.tDist = this.cam.fit * (narrow ? 0.62 : 1);
     this.cam.tPolar = this.splash ? 1.0 : 0.75;
   }
 
@@ -2039,8 +2331,11 @@ export class OrbitalScene {
     const l = this.level!;
     this.clampToField(p);
     if (ref.kind === 'launch') {
-      l.launch.x = p.x;
-      l.launch.z = p.z;
+      // Slide the pad around the equator, keeping the heading's angle to the local horizon.
+      const before = stepOf(Math.atan2(l.launch.z, l.launch.x));
+      l.launch = snapLaunch({ ...l, launch: { ...l.launch, x: p.x, z: p.z } });
+      const after = stepOf(Math.atan2(l.launch.z, l.launch.x));
+      l.launch.rot = (((l.launch.rot + after - before) % 24) + 24) % 24;
     } else if (ref.kind === 'station') {
       l.station.x = p.x;
       l.station.z = p.z;
@@ -2056,8 +2351,13 @@ export class OrbitalScene {
 
   private syncLevelMeshes(): void {
     const l = this.level!;
-    this.launchGroup?.position.set(l.launch.x, 0, l.launch.z);
-    this.stationGroup?.position.set(l.station.x, 0, l.station.z);
+    if (this.launchPad) {
+      const radial = yawOfVec(l.launch.x, l.launch.z);
+      this.launchPad.group.position.set(l.launch.x, 0, l.launch.z);
+      this.launchPad.group.rotation.y = radial;
+      this.launchPad.rail.rotation.y = yawOf(l.launch.rot) - radial;
+    }
+    this.station?.group.position.set(l.station.x, 0, l.station.z);
     l.asteroids.forEach((a, i) => this.asteroids[i]?.group.position.set(a.x, 0, a.z));
   }
 
@@ -2083,10 +2383,14 @@ export class OrbitalScene {
       return;
     }
     const v = new THREE.Vector3(d.x, 0.4, d.z).project(this.camera);
+    const look = debrisLook(d);
     this.cb.onHoverDebris?.({
       user: d.user,
       x: ((v.x + 1) / 2) * this.container.clientWidth,
       y: ((1 - v.y) / 2) * this.container.clientHeight,
+      avatarUrl: d.avatarUrl,
+      accent: look.accent,
+      variantLabel: DEBRIS_LABELS[look.variant],
     });
   }
 }

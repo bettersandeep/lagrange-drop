@@ -1,6 +1,6 @@
-import { DEBRIS_RADIUS, HZ, ROT_STEPS, dir, partsCost, simulate } from './physics';
+import { DEBRIS_RADIUS, HZ, LAUNCH_ALTITUDE, ROT_STEPS, dir, partsCost, simulate } from './physics';
 import { dayNumberOf, int, mulberry32, pick, range, seedOf, type Rng } from './prng';
-import type { BiomeId, Circle, Debris, Level, Part, PartKind, Vec2 } from './types';
+import type { BiomeId, Circle, Debris, DebrisVariant, Level, Part, PartKind, Vec2 } from './types';
 
 export interface Biome {
   id: BiomeId;
@@ -65,6 +65,20 @@ const STARTER_USERS = [
   'CozyComet', 'NebulaNana', 'OrbitOtter', 'RocketRaccoon42', 'SnooPilot', 'TeaOnTitan',
   'MoonMuffin', 'PlanetPotter', 'AstroAcorn', 'GalaxyGnome', 'StardustSloth', 'CraterCrab',
 ] as const;
+
+/** Aerospace livery colors for debris accents. */
+export const DEBRIS_LIVERIES = [
+  '#ff6b35', '#f7c548', '#2ec4b6', '#3a86ff', '#ff006e', '#8338ec',
+  '#06d6a0', '#ef476f', '#ffd166', '#118ab2', '#e63946', '#a8dadc',
+] as const;
+
+/** Deterministic debris look for a username, so a player's wreck looks the same everywhere. */
+export function debrisLivery(user: string): { variant: DebrisVariant; accent: string } {
+  let h = 2166136261; // FNV-1a
+  for (let i = 0; i < user.length; i++) h = Math.imul(h ^ user.charCodeAt(i), 16777619);
+  h >>>= 0;
+  return { variant: (h % 4) as DebrisVariant, accent: DEBRIS_LIVERIES[(h >>> 2) % DEBRIS_LIVERIES.length]! };
+}
 
 export const STARTER_DEBRIS_COUNT = 12;
 const DEFAULT_BUDGET = 100;
@@ -138,11 +152,13 @@ export function generateLevel(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const planetR = range(rng, ...biome.planetRadius);
     const mu = range(rng, ...biome.mu);
+    // Launch pad on the equator. Heading is prograde (counter-clockwise, +6 steps = tangent),
+    // tilted 30-45 degrees up from the horizon so the rocket clears the surface.
     const theta = int(rng, ROT_STEPS);
-    const launchR = range(rng, planetR + 2.5, planetR + 4);
+    const launchR = planetR + LAUNCH_ALTITUDE;
     const ld = dir(theta);
-    const heading = theta + (rng() < 0.5 ? 6 : -6) + int(rng, 3) - 1;
-    const speed = Math.sqrt(mu / launchR) * range(rng, 0.8, 1.15);
+    const heading = (theta + 3 + int(rng, 2)) % ROT_STEPS;
+    const speed = Math.sqrt(mu / launchR) * range(rng, 1.05, 1.3);
 
     const level: Level = {
       id: meta.dayKey,
@@ -222,7 +238,7 @@ export function generateLevel(
     const sats = scatter(STARTER_DEBRIS_COUNT, () => DEBRIS_RADIUS, 0.8);
     if (level.asteroids.length < biome.asteroids || sats.length < STARTER_DEBRIS_COUNT) continue;
     level.debris = sats.map(
-      (s, i): Debris => ({ id: `starter-${i}`, x: s.x, z: s.z, user: STARTER_USERS[i]! }),
+      (s, i): Debris => ({ id: `starter-${i}`, x: s.x, z: s.z, user: STARTER_USERS[i]!, ...debrisLivery(STARTER_USERS[i]!) }),
     );
 
     // 5. Solvability sanity check. Asteroids pull the rocket, so this re-flight (with them in

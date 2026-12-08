@@ -12,9 +12,12 @@ export const PART_INFO: Record<PartKind, { name: string; short: string; tip: str
   buoy: { name: 'Moonlet', short: 'Moonlet', tip: 'Captured micro-moon whose gravity pulls the rocket', aim: false, cue: 'Drag to move · Gravity pulls rocket' },
   sail: { name: 'Solar Sail', short: 'Sail', tip: 'Gold reflective foil that bounces the rocket like a mirror', aim: true, cue: '' },
   repulsor: { name: 'Pulsar', short: 'Pulsar', tip: 'Radiation pressure pushes the rocket away', aim: false, cue: 'Drag to move · Radiation pushes rocket' },
+  nebula: { name: 'Aerobrake', short: 'Brake', tip: 'Dust cloud that slows the rocket while it passes through', aim: false, cue: 'Drag to move · Dust slows rocket' },
 };
 const KINDS = Object.keys(PART_INFO) as PartKind[];
 const STEP_DEG = 15;
+/** Pan values this close to zero snap to center, like a detent. */
+const PAN_DETENT = 0.05;
 
 const TIPS = [
   'Asteroids pull with their own gravity. Skim close to slingshot around them.',
@@ -24,9 +27,10 @@ const TIPS = [
   'Deliver under the Par budget for a Gold medal and a higher leaderboard score.',
   'Moonlets curve trajectories gently. Pair one with a Solar Sail for tight turns.',
   "Pulsars push craft outward. Place one to stay clear of a planet's pull.",
+  'Aerobrakes bleed off speed. Put one before the station to slow a fast approach.',
   'Drag empty space to tilt the camera and inspect the 3D orbital plane.',
   'Press Space anytime to launch your rocket or reset back to build mode.',
-  'Use the wrench icon in the top bar to design and publish your own custom solar course.',
+  'Use the wrench switch in the top rail to design and publish your own course.',
 ];
 const TIP_MS = 16000;
 const TIPS_KEY = 'oa_tips_v1';
@@ -38,8 +42,11 @@ const tipsHidden = () => {
   }
 };
 
+const pad3 = (n: number) => String(n).padStart(3, '0');
+
 interface Props {
   level: Level;
+  /** Flight code shown on the badge, e.g. `LD-07`. */
   title: string;
   parts: Part[];
   selected: Part | null;
@@ -52,6 +59,8 @@ interface Props {
   hover: DebrisHover | null;
   showHint: boolean;
   ugc: boolean;
+  pan: number;
+  onPan: (v: number) => void;
   onTool: (kind: PartKind | null) => void;
   onRotate: (steps: number) => void;
   onAngle: (deg: number) => void;
@@ -66,16 +75,10 @@ interface Props {
   onHelp: () => void;
 }
 
-function TopButton(p: { label: string; title: string; on?: boolean; onClick: () => void; children: ReactNode }) {
+function Switch(p: { label: string; title: string; on?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button
-      className={`icon-btn ${p.on ? 'on' : ''}`}
-      onClick={p.onClick}
-      aria-label={p.label}
-      aria-pressed={p.on}
-      title={p.title}
-    >
-      <Icon size={18}>{p.children}</Icon>
+    <button className={`switch ${p.on ? 'on' : ''}`} onClick={p.onClick} aria-label={p.label} aria-pressed={p.on} title={p.title}>
+      <Icon size={16}>{p.children}</Icon>
     </button>
   );
 }
@@ -112,10 +115,10 @@ function Inspector({ part, onRotate, onAngle, onDelete }: { part: Part; onRotate
       {info.aim ? (
         <>
           <span className="insp-deg" aria-live="polite">
-            {deg}°
+            {pad3(deg)}°
           </span>
-          <button className="btn btn-small btn-ghost" onClick={() => onRotate(-1)} title="Rotate -15° (Q / ←)">
-            −15°
+          <button className="btn btn-small" onClick={() => onRotate(-1)} title="Rotate -15° (Q / Left)">
+            -15
           </button>
           <input
             className="range"
@@ -127,16 +130,55 @@ function Inspector({ part, onRotate, onAngle, onDelete }: { part: Part; onRotate
             onChange={(e) => onAngle(Number(e.target.value))}
             aria-label="Aim angle"
           />
-          <button className="btn btn-small btn-ghost" onClick={() => onRotate(1)} title="Rotate +15° (E / →)">
-            +15°
+          <button className="btn btn-small" onClick={() => onRotate(1)} title="Rotate +15° (E / Right)">
+            +15
           </button>
         </>
       ) : (
         <span className="insp-cue">{info.cue}</span>
       )}
-      <button className="icon-btn icon-btn-danger" onClick={onDelete} aria-label="Delete part" title="Delete (Backspace)">
-        <Icon size={18}>{UI_GLYPH.trash}</Icon>
+      <button className="switch switch-danger" onClick={onDelete} aria-label="Delete part" title="Delete (Backspace)">
+        <Icon size={16}>{UI_GLYPH.trash}</Icon>
       </button>
+    </div>
+  );
+}
+
+function PanRail({ value, onPan }: { value: number; onPan: (v: number) => void }) {
+  return (
+    <div className="pan-rail panel">
+      <span className="pan-tag">PAN</span>
+      <input
+        className="range range-pan"
+        type="range"
+        min={-1}
+        max={1}
+        step={0.01}
+        value={value}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          onPan(Math.abs(v) < PAN_DETENT ? 0 : v);
+        }}
+        onDoubleClick={() => onPan(0)}
+        aria-label="Pan camera"
+      />
+      <button className="pan-center" onClick={() => onPan(0)} disabled={value === 0} aria-label="Center camera" title="Center camera">
+        <span />
+      </button>
+    </div>
+  );
+}
+
+function DebrisTip({ hover }: { hover: DebrisHover }) {
+  return (
+    <div className="tooltip" style={{ left: hover.x, top: hover.y }}>
+      <span className="avatar" style={{ background: hover.accent ?? 'var(--stone)' }}>
+        {hover.avatarUrl ? <img src={hover.avatarUrl} alt="" /> : hover.user.charAt(0).toUpperCase()}
+      </span>
+      <span className="tooltip-text">
+        <b>u/{hover.user}</b>
+        <small>{hover.variantLabel ?? 'Wreckage'}</small>
+      </span>
     </div>
   );
 }
@@ -159,53 +201,51 @@ export function GameHUD(p: Props) {
 
   return (
     <div className="hud">
-      <header className="topbar panel">
-        <div className="topbar-row">
-          <div className="title">
-            <b>{p.title}</b>
-            <span className={`badge biome-${p.level.biome}`}>{biomeOf(p.level.biome).name}</span>
-          </div>
-          <div className="icon-row">
-            <TopButton label={p.muted ? 'Unmute' : 'Mute'} title="Sound (M)" onClick={p.onMute}>
-              {p.muted ? UI_GLYPH.muted : UI_GLYPH.sound}
-            </TopButton>
-            <TopButton label={p.music ? 'Music off' : 'Music on'} title="Music" on={p.music} onClick={p.onMusic}>
-              {p.music ? UI_GLYPH.music : UI_GLYPH.musicOff}
-            </TopButton>
-            {!p.ugc && (
-              <TopButton label="Community debris" title="Community debris (D)" on={p.showDebris} onClick={p.onToggleDebris}>
-                {UI_GLYPH.satellite}
-              </TopButton>
-            )}
-            <TopButton label="Course builder" title="Course builder" on={p.ugc} onClick={p.onBuilder}>
-              {UI_GLYPH.wrench}
-            </TopButton>
-            {!p.ugc && (
-              <TopButton label="Leaderboard" title="Leaderboard" onClick={p.onBoard}>
-                {UI_GLYPH.trophy}
-              </TopButton>
-            )}
-            <TopButton label="How to play" title="How to play" onClick={p.onHelp}>
-              {UI_GLYPH.help}
-            </TopButton>
-          </div>
+      <header className="strip">
+        <div className="flight-id">
+          <span className="flight-badge">{p.title}</span>
+          <span className={`badge biome-${p.level.biome}`}>{biomeOf(p.level.biome).name}</span>
         </div>
-        <div className="budget" title={`Par ${p.level.par} cr`}>
-          <div className="budget-track">
-            <div className={`budget-fill ${p.level.par && cost > p.level.par ? 'over' : ''}`} style={{ width: pct(cost) }} />
-            {p.level.par > 0 && <div className="par-tick" style={{ left: pct(p.level.par) }} />}
-          </div>
-          <span className="budget-label">
-            <b>{left}</b> / {p.level.budget} cr{p.level.par > 0 && <em> · par {p.level.par}</em>}
+
+        <div className="gauge" title={p.level.par > 0 ? `Par ${p.level.par} CR` : undefined}>
+          <span className="gauge-readout">
+            <b>{left}</b>
+            <span>/ {p.level.budget} CR</span>
+            {p.level.par > 0 && <em>PAR {p.level.par}</em>}
           </span>
+          <div className="gauge-track">
+            <div className={`gauge-fill ${p.level.par && cost > p.level.par ? 'over' : ''}`} style={{ width: pct(cost) }} />
+            {p.level.par > 0 && <div className="par-notch" style={{ left: pct(p.level.par) }} />}
+          </div>
         </div>
+
+        <nav className="switch-rail" aria-label="Controls">
+          {!p.ugc && (
+            <Switch label="Community debris" title="Community debris (D)" on={p.showDebris} onClick={p.onToggleDebris}>
+              {UI_GLYPH.satellite}
+            </Switch>
+          )}
+          <Switch label="Course builder" title="Course builder" on={p.ugc} onClick={p.onBuilder}>
+            {UI_GLYPH.wrench}
+          </Switch>
+          {!p.ugc && (
+            <Switch label="Leaderboard" title="Leaderboard" onClick={p.onBoard}>
+              {UI_GLYPH.trophy}
+            </Switch>
+          )}
+          <Switch label={p.music ? 'Music off' : 'Music on'} title="Music" on={p.music} onClick={p.onMusic}>
+            {p.music ? UI_GLYPH.music : UI_GLYPH.musicOff}
+          </Switch>
+          <Switch label={p.muted ? 'Unmute' : 'Mute'} title="Sound (M)" on={!p.muted} onClick={p.onMute}>
+            {p.muted ? UI_GLYPH.muted : UI_GLYPH.sound}
+          </Switch>
+          <Switch label="How to play" title="How to play" onClick={p.onHelp}>
+            {UI_GLYPH.help}
+          </Switch>
+        </nav>
       </header>
 
-      {p.hover && (
-        <div className="tooltip" style={{ left: p.hover.x, top: p.hover.y }}>
-          u/{p.hover.user}
-        </div>
-      )}
+      {p.hover && <DebrisTip hover={p.hover} />}
 
       <footer className="bottom">
         {p.status ? (
@@ -217,6 +257,8 @@ export function GameHUD(p: Props) {
         )}
 
         {p.selected && building && <Inspector part={p.selected} onRotate={p.onRotate} onAngle={p.onAngle} onDelete={p.onDelete} />}
+
+        <PanRail value={p.pan} onPan={p.onPan} />
 
         <div className="dock panel">
           <div className="parts">
@@ -234,9 +276,9 @@ export function GameHUD(p: Props) {
                   aria-pressed={p.tool === k}
                 >
                   <span className="part-key">{i + 1}</span>
-                  <Icon>{PART_GLYPH[k]}</Icon>
+                  <Icon size={22}>{PART_GLYPH[k]}</Icon>
                   <span className="part-name">{info.short}</span>
-                  <span className="part-cost">{PART_COSTS[k]}cr</span>
+                  <span className="part-cost">{PART_COSTS[k]}</span>
                 </button>
               );
             })}

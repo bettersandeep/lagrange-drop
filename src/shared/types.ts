@@ -7,13 +7,14 @@ export interface Circle extends Vec2 {
   radius: number;
 }
 
-export type PartKind = 'ring' | 'buoy' | 'sail' | 'repulsor';
+export type PartKind = 'ring' | 'buoy' | 'sail' | 'repulsor' | 'nebula';
 
 export const PART_COSTS: Record<PartKind, number> = {
   ring: 25,
   buoy: 30,
   sail: 20,
   repulsor: 35,
+  nebula: 15,
 };
 
 /** `rot` is an integer step of 15 degrees (0..23) on the XZ plane; see `dir()` in physics.ts. */
@@ -23,9 +24,17 @@ export interface Part extends Vec2 {
   rot: number;
 }
 
+/** 0 = snapped solar wing, 1 = cracked capsule hull, 2 = twisted dish antenna, 3 = spent booster stage. */
+export type DebrisVariant = 0 | 1 | 2 | 3;
+
 export interface Debris extends Vec2 {
   id: string;
   user: string;
+  variant?: DebrisVariant;
+  /** Hex livery color, e.g. `#ff6b35`. */
+  accent?: string;
+  /** Reddit Snoovatar URL of the user, when available. */
+  avatarUrl?: string;
 }
 
 export type BiomeId = 'meadow' | 'glacier' | 'coral' | 'ember' | 'candy';
@@ -38,6 +47,7 @@ export interface Level {
   biome: BiomeId;
   /** The planet sits at the origin. `mu` = G * M. */
   planet: { radius: number; mu: number };
+  /** Launch pad on the planet surface; see `snapLaunch` in physics.ts. */
   launch: Vec2 & { rot: number; speed: number };
   station: Circle;
   /** Solid colliders that also pull with gravity scaled by size; see `asteroidMu` in physics.ts. */
@@ -52,7 +62,7 @@ export interface Level {
 
 export type Outcome = 'delivered' | 'crashed' | 'escaped' | 'timeout';
 
-export type SimEventType = 'ring' | 'sail' | 'debris' | 'delivered' | 'crashed' | 'escaped';
+export type SimEventType = 'ring' | 'sail' | 'nebula' | 'debris' | 'delivered' | 'crashed' | 'escaped';
 
 export interface SimEvent extends Vec2 {
   step: number;

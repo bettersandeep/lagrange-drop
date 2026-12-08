@@ -3,8 +3,8 @@ import { context, createServer, getServerPort, realtime, reddit, redis } from '@
 import { Hono, type Context as HonoContext } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { BIOMES, biomeOf, generateDailyLevel } from '../shared/levelGen';
-import { MAX_SPEED, ROT_STEPS, partsCost, scoreRun, simulate } from '../shared/physics';
+import { BIOMES, biomeOf, debrisLivery, generateDailyLevel } from '../shared/levelGen';
+import { MAX_SPEED, ROT_STEPS, partsCost, scoreRun, simulate, snapLaunch } from '../shared/physics';
 import { dayKeyOf } from '../shared/prng';
 import {
   PART_COSTS,
@@ -89,7 +89,7 @@ function parseLevel(v: unknown, dayKey: string): Level {
   const bounds = num(o.bounds, 12, 30, 'level.bounds');
   const planet = obj(o.planet, 'level.planet');
   const launch = obj(o.launch, 'level.launch');
-  return {
+  const level: Level = {
     id: `ugc-${dayKey}`,
     dayKey,
     dayNumber: 0,
@@ -104,17 +104,19 @@ function parseLevel(v: unknown, dayKey: string): Level {
     station: circle(o.station, bounds, 0.5, 1.5, 'level.station'),
     asteroids: arr(o.asteroids, 12, 'level.asteroids').map((a, i) => circle(a, bounds, 0.3, 1.5, `level.asteroids[${i}]`)),
     debris: arr(o.debris, 20, 'level.debris').map(
-      (d, i): Debris => ({
-        id: `starter-${i}`,
-        ...point(d, bounds, `level.debris[${i}]`),
-        user: str(obj(d, `level.debris[${i}]`).user, 24, `level.debris[${i}].user`),
-      }),
+      (d, i): Debris => {
+        const user = str(obj(d, `level.debris[${i}]`).user, 24, `level.debris[${i}].user`);
+        return { id: `starter-${i}`, ...point(d, bounds, `level.debris[${i}]`), user, ...debrisLivery(user) };
+      },
     ),
     budget: int(o.budget, 20, 200, 'level.budget'),
     par: 0, // set from the proof build
     bounds,
     maxTime: num(o.maxTime, 5, 30, 'level.maxTime'),
   };
+  // Rockets always lift off from the planet surface.
+  level.launch = snapLaunch(level);
+  return level;
 }
 
 const readJson = async (c: HonoContext): Promise<Obj> =>
@@ -359,7 +361,23 @@ app.post('/api/debris', async (c) => {
   }
 
   const createdAt = Date.now();
-  const debris: CommunityDebris = { id: `${username}-${createdAt}`, x: p.x, z: p.z, user: username, createdAt };
+  let avatarUrl: string | undefined;
+  try {
+    avatarUrl = await reddit.getSnoovatarUrl(username);
+  } catch {
+    // No Snoovatar; the client falls back to the livery.
+  }
+  const { variant, accent } = debrisLivery(username);
+  const debris: CommunityDebris = {
+    id: `${username}-${createdAt}`,
+    x: p.x,
+    z: p.z,
+    user: username,
+    variant,
+    accent,
+    ...(avatarUrl ? { avatarUrl } : {}),
+    createdAt,
+  };
   const key = debrisKey(scope.key);
   await redis.zAdd(key, { member: JSON.stringify(debris), score: createdAt });
   await redis.zRemRangeByRank(key, 0, -(DEBRIS_KEEP + 1));
@@ -368,7 +386,7 @@ app.post('/api/debris', async (c) => {
     // Literal (not the interface) so it satisfies realtime's JsonValue constraint. Shape = DebrisMessage.
     await realtime.send('debris_channel', {
       scope: scope.key,
-      debris: { id: debris.id, x: p.x, z: p.z, user: username, createdAt },
+      debris: { id: debris.id, x: p.x, z: p.z, user: username, variant, accent, ...(avatarUrl ? { avatarUrl } : {}), createdAt },
     });
   } catch (err) {
     console.warn('realtime.send failed', err);
@@ -393,7 +411,13 @@ app.post('/api/comment', async (c) => {
 
   const lb = lbKey(scope.key);
   const [zRank, card, user] = await Promise.all([redis.zRank(lb, username), redis.zCard(lb), redis.hGetAll(userKey(username))]);
-  const labels: Record<PartKind, string> = { ring: 'Ion Gate', buoy: 'Moonlet', sail: 'Solar Sail', repulsor: 'Pulsar' };
+  const labels: Record<PartKind, string> = {
+    ring: 'Ion Gate',
+    buoy: 'Moonlet',
+    sail: 'Solar Sail',
+    repulsor: 'Pulsar',
+    nebula: 'Aerobrake',
+  };
   const partsLine = (Object.keys(labels) as PartKind[])
     .filter((k) => run.kinds[k])
     .map((k) => `${labels[k]} x${run.kinds[k]}`)
