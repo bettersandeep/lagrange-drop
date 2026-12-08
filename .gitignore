@@ -1,5 +1,11 @@
 node_modules/
 dist/
+assets/
 .DS_Store
 *.log
 .env
+.env.*
+*.mp4
+*.mov
+*.pem
+*.key
