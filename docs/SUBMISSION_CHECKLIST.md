@@ -1,4 +1,4 @@
-# Reddit's Game of the Day Hackathon — Submission Checklist
+# Reddit's Game of the Day Hackathon - Submission Checklist
 
 **Hackathon:** [Reddit's Game of the Day Hackathon 2026](https://redditgameofday2026.devpost.com/)  
 **Deadline:** **December 8, 2026, 6:00 PM PST** (**December 9, 2026, 7:30 AM IST**)  
@@ -6,7 +6,7 @@
 
 ---
 
-## Phase 1: Accounts & Prerequisites (Do Right Now — ~10 mins)
+## Phase 1: Accounts & Prerequisites (Do Right Now - ~10 mins)
 
 - [ ] Verify you have an active **Reddit account** ready for development and testing.
 - [ ] Sign in to the **Reddit Developer Portal** at [`developers.reddit.com`](https://developers.reddit.com/) and accept the developer terms.
@@ -57,7 +57,7 @@
 - [ ] **Devpost Project Story & Description:** Draft a concise, well-structured submission covering all **4 judging criteria equally**:
   - [ ] **Delightful UX:** Fast load into gameplay, intuitive 3D controls, clear visual feedback, smooth mobile + desktop ergonomics.
   - [ ] **Polish:** Visual cohesiveness, audio/haptics/juice, responsive layout, clean error handling, zero rough edges.
-  - [ ] **Reddit-Like & Community-Minded:** Native subreddit integration—blueprint sharing in comments, community leaderboards, flairs, UGC level creation/sharing, and social competition.
+  - [ ] **Reddit-Like & Community-Minded:** Native subreddit integration - blueprint sharing in comments, community leaderboards, flairs, UGC level creation/sharing, and social competition.
   - [ ] **Fresh Recurring Content:** Daily puzzle/orbit seed rotation, streak mechanics, and player-created UGC levels that keep players returning every day.
 
 ---
@@ -82,6 +82,6 @@
 - [ ] **Cross-Platform Smoke Test:** Open the live demo post URL on **Desktop Reddit** (logged-in + incognito check for public visibility) and **Mobile Reddit**.
 - [ ] **Zero Console Errors / Broken Assets:** Check browser DevTools console and network tab to confirm no missing textures, 404s, or uncaught runtime errors.
 - [ ] **Confirm App Remains Uploaded:** Verify your latest build is uploaded on `developers.reddit.com` and installed on your test subreddit.
-  - *Note:* Your app **does NOT need full App Review publishing** to be eligible for judging—just uploaded and playable in your `<200`-member public test subreddit.
+  - *Note:* Your app **does NOT need full App Review publishing** to be eligible for judging - just uploaded and playable in your `<200`-member public test subreddit.
 - [ ] **Double-Check All Devpost Links:** Click every URL in your Devpost draft (App listing, live Reddit post, video, GitHub repo) to confirm none are broken or private.
 - [ ] **Submit Early on Devpost:** Hit **Submit** at least 30–60 minutes before **Dec 8, 6:00 PM PST / Dec 9, 7:30 AM IST** to avoid last-minute upload or form glitches (you can still edit before the deadline if needed).

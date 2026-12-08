@@ -1,7 +1,7 @@
 # Game Blueprints & Ambitious Grand-Prize Concepts
 
 > **Goal:** Win **Reddit's Game of the Day Hackathon** (`redditgameofday2026.devpost.com`).
-> **Dossier Inputs:** Grounded in [reddit-games-dossier.md](./reddit-games-dossier.md) — avoiding saturated word/pixel-drawing clones, leaning into procedural 2D/3D visual polish, tactile physics, expressive character charm, and deep **Devvit Web** integration (In-Line WebView, Redis, Realtime, Scheduler, Flairs, Comments).
+> **Dossier Inputs:** Grounded in [reddit-games-dossier.md](./reddit-games-dossier.md) - avoiding saturated word/pixel-drawing clones, leaning into procedural 2D/3D visual polish, tactile physics, expressive character charm, and deep **Devvit Web** integration (In-Line WebView, Redis, Realtime, Scheduler, Flairs, Comments).
 
 ---
 
@@ -100,13 +100,13 @@ flowchart LR
 
 #### Core Loop & Polish Checklist
 - **Orthogonal 18-Law Engine:** 1 Force law (e.g., *Sound Attracts*, *Up-is-Down on Even Seconds*), 1 Material law (e.g., *Red Solidifies Only When Moving*, *Glass Teleports*), 1 Trigger law (e.g., *Every 3rd Bounce Reverses Momentum*).
-- **1-to-1 Diegetic Tells:** Whenever Law #1, #2, or #3 triggers, its badge pulses with a matching color ring on the canvas + distinct Web Audio synth motif—players *never* think it's a bug; they feel like Einstein cracking a code.
+- **1-to-1 Diegetic Tells:** Whenever Law #1, #2, or #3 triggers, its badge pulses with a matching color ring on the canvas + distinct Web Audio synth motif - players *never* think it's a bug; they feel like Einstein cracking a code.
 
 ---
 
 ### Sketch 3: 3-Ball Synergy Pachinko
 
-**One-liner:** Balatro meets neon/cozy physics pachinko—a 90-second daily seeded run where you draft rule-breaking physics modifiers between 3 balls to unleash screen-melting score explosions.
+**One-liner:** Balatro meets neon/cozy physics pachinko - a 90-second daily seeded run where you draft rule-breaking physics modifiers between 3 balls to unleash screen-melting score explosions.
 
 #### Rough Screen & Flow Sketch
 ```text
@@ -143,7 +143,7 @@ Looking at our [dossier](./reddit-games-dossier.md), the games that truly swept 
 1. **Cozy/Iconic 3D or High-Craft Stylized Visuals** (Three.js low-poly dioramas or expressive animated characters with secondary motion).
 2. **A Playable "Watch It Unfold" Spectacle** (you build/choose/act, hit Go, and watch physics/simulation create comedy or awe).
 3. **Expressive Personality** (a memorable mascot, creature, or miniature world you instantly care about).
-4. **UGC or Community Persistence** (players don't just post a score—they leave behind a level, a ghost, a tombstone, or a contraption inside Reddit).
+4. **UGC or Community Persistence** (players don't just post a score - they leave behind a level, a ghost, a tombstone, or a contraption inside Reddit).
 
 Here are **4 significantly more ambitious concepts** engineered specifically to claim the **$15,000 Best Daily Game** crown:
 
@@ -164,9 +164,9 @@ Here are **4 significantly more ambitious concepts** engineered specifically to 
 ### Ambitious Idea B: **THE DAILY SPIRE** *(Procedural 3D Isometric Micro-Roguelike + "Dark Souls" Reddit Tombstones)*
 > *Combines Sword & Supper's beloved RPG loop + Balatro's daily seed + asynchronous Dark Souls bloodstains.*
 
-- **The Pitch:** A crisp, **3-minute daily 5-floor isometric 3D dungeon** (procedural low-poly tiles + cute expressive voxel/geometric hero with squash-and-stretch combat animations). Every Redditor gets the exact same seeded 5 floors, monster patterns, and 3-card relic drafts—played with ultra-snappy tap/swipe tactical turns.
+- **The Pitch:** A crisp, **3-minute daily 5-floor isometric 3D dungeon** (procedural low-poly tiles + cute expressive voxel/geometric hero with squash-and-stretch combat animations). Every Redditor gets the exact same seeded 5 floors, monster patterns, and 3-card relic drafts - played with ultra-snappy tap/swipe tactical turns.
 - **Why It's Mindblowing:**
-  - **Reddit Tombstone Echoes (Redis):** Whenever a Redditor dies on Floor 3 or 4, their death is saved in Redis as a glowing **3D Tombstone** on that exact tile—complete with their Reddit username, a 4-word preset epitaph (*"Trusted the mimic chest"*), and **1 relic from their build** that future players can inspect and loot!
+  - **Reddit Tombstone Echoes (Redis):** Whenever a Redditor dies on Floor 3 or 4, their death is saved in Redis as a glowing **3D Tombstone** on that exact tile - complete with their Reddit username, a 4-word preset epitaph (*"Trusted the mimic chest"*), and **1 relic from their build** that future players can inspect and loot!
   - **Ghost Party Race:** On Floor 5 (the Daily Boss), translucent silhouettes of the top 3 Redditors' winning turns play beside you if you toggle "Rival Ghosts."
   - **Reddit Flairs & Build Cards:** Surviving Floor 5 awards a daily class flair (`⚔️ Spire Slayer • Day 42`) and posts a sleek tactical summary to comments.
 - **Dossier Alignment:** RPGs (*Sword & Supper*) have massive retention on Reddit, and no one has shipped a genuinely polished, 3-minute seeded **3D isometric daily roguelike** with Dark Souls-style Reddit tombstones.
@@ -176,9 +176,9 @@ Here are **4 significantly more ambitious concepts** engineered specifically to 
 ### Ambitious Idea C: **TERRAFORM 60** *(Living 3D Voxel Island vs. Daily Weather Catastrophe)*
 > *Combines cozy 3D miniature toy-worlds + high-tension simulation spectacle + zero language barrier.*
 
-- **The Pitch:** Every day generates a gorgeous **procedural 3D hex/voxel island** (Three.js with animated water waves, swaying procedural trees, and a tiny village of reactive, wide-eyed critters with spring-bone antennae). A looming daily disaster is forecast—**Day 42: Twin Tsunami + Lava Surge**. You get **6 Terraform Moves** (Raise Cliff, Carve Trench, Freeze Ice-Wall, Plant Windbreak, Build Bridge) before hitting **TRIGGER STORM** to watch a dramatic 15-second real-time fluid/weather simulation sweep the island.
+- **The Pitch:** Every day generates a gorgeous **procedural 3D hex/voxel island** (Three.js with animated water waves, swaying procedural trees, and a tiny village of reactive, wide-eyed critters with spring-bone antennae). A looming daily disaster is forecast - **Day 42: Twin Tsunami + Lava Surge**. You get **6 Terraform Moves** (Raise Cliff, Carve Trench, Freeze Ice-Wall, Plant Windbreak, Build Bridge) before hitting **TRIGGER STORM** to watch a dramatic 15-second real-time fluid/weather simulation sweep the island.
 - **Why It's Mindblowing:**
-  - **Instant visual storytelling:** Even in the inline feed card, the island gently bobs in animated water with rain/volcano particles—impossible to scroll past.
+  - **Instant visual storytelling:** Even in the inline feed card, the island gently bobs in animated water with rain/volcano particles - impossible to scroll past.
   - **Dramatic 15-Second Payoff:** Watching your carved trench redirect lava into the ocean to create obsidian bridges while your little critters cheer (or get comically launched into the air) is pure viral comedy.
   - **Subreddit Survival Heatmap:** After your run, toggle the Redis-backed **Community Blueprint Overlay** to see which hexes 80% of Redditors raised vs. where your weird strategy saved 100% of villagers.
 - **Dossier Alignment:** Zero text barrier (global audience), insane "Delightful UX" & "Polish" visual wow-factor, natural daily variety via weather/island seeds.
@@ -215,5 +215,5 @@ Here are **4 significantly more ambitious concepts** engineered specifically to 
 ### Strategic Sweet-Spot Recommendation
 
 If you want **maximum ambition WITHOUT blowing the 44-hour polish budget**, two stand above the rest:
-1. **The Ambitious-Yet-Bulletproof Winner: *Terraform 60* (simplified to a crisp 7×7 procedural 3D hex island with Three.js + cellular water/lava flood sim)** OR ***Orbital Architect* (2.5D/3D procedural Three.js version of *Gravitational Sacrifice Golf*)** — gives you **10/10 3D visual spectacle** without needing external 3D models or complex character rigging.
-2. **The Pure-Polish Assassin: *3-Ball Synergy Pachinko* or *Gravitational Sacrifice Golf*** — lets us spend 50% of our time on **insane animation juice, Web Audio synthesis, inline feed polish, Realtime effects, dynamic flairs, and comment cards** so every single pixel feels launch-ready.
+1. **The Ambitious-Yet-Bulletproof Winner: *Terraform 60* (simplified to a crisp 7×7 procedural 3D hex island with Three.js + cellular water/lava flood sim)** OR ***Orbital Architect* (2.5D/3D procedural Three.js version of *Gravitational Sacrifice Golf*)** - gives you **10/10 3D visual spectacle** without needing external 3D models or complex character rigging.
+2. **The Pure-Polish Assassin: *3-Ball Synergy Pachinko* or *Gravitational Sacrifice Golf*** - lets us spend 50% of our time on **insane animation juice, Web Audio synthesis, inline feed polish, Realtime effects, dynamic flairs, and comment cards** so every single pixel feels launch-ready.

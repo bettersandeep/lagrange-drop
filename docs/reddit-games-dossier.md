@@ -12,7 +12,7 @@ Reddit’s native gaming ecosystem (**Devvit Web** + **Interactive Posts**, surf
 
 Two clear patterns separate **breakout winners** from the crowded pack:
 1. **Feed-First Frictionless Hook (0–3 seconds to play):** Players discover games while scrolling a feed on mobile or desktop. Winning games drop the player directly into a single, legible, tactile action with zero signup and zero wall-of-text tutorials.
-2. **Reddit-Native Social Glue:** The best games don't just *embed* a web game inside a post—they treat **the subreddit, comments, flairs, streaks, and UGC posts** as part of the game engine itself.
+2. **Reddit-Native Social Glue:** The best games don't just *embed* a web game inside a post - they treat **the subreddit, comments, flairs, streaks, and UGC posts** as part of the game engine itself.
 
 ---
 
@@ -42,7 +42,7 @@ Two clear patterns separate **breakout winners** from the crowded pack:
 
 ### Proven Winners with Wide Open White Space
 - **Tactile Physics / Micro-Simulations** (*BridgeDit!*): Huge "wow" factor for judges because most entries are static DOM grids. Watching a deterministic simulation play out (and fail spectacularly) is inherently shareable.
-- **Asynchronous Community-Co-Op / World-State Games**: Games where *everyone* on the subreddit affects a shared daily board, economy, or chain reaction—still surprisingly underexplored beyond simple leaderboards.
+- **Asynchronous Community-Co-Op / World-State Games**: Games where *everyone* on the subreddit affects a shared daily board, economy, or chain reaction - still surprisingly underexplored beyond simple leaderboards.
 - **Micro-Strategy / Deduction / Asymmetric Puzzles** (non-word): Visual, mechanical, audio, or logic-based daily loops that work across languages (global audience!).
 - **Bite-Sized Character / Expressive Toy-Games** (*krawlings, Sword & Supper, Honk*): Strong charm and personality stand out instantly in judging.
 
@@ -74,7 +74,7 @@ Judges score **Delightful UX** and **Polish** at 50% of the total rubric. Across
 Given the **4 equal judging criteria** and the **tight deadline (Dec 8, 2026, 6:00 PM PST)**:
 
 1. **Don't build another Wordle/crossword clone.** Word games are saturated and hard to make "mindblowing."
-2. **Exploit Procedural Beauty + Physics Juice.** A procedural 2D Canvas or lightweight procedural 3D (Three.js) game with crisp squash-and-stretch, sound synthesis (Web Audio API—no audio files needed!), and 60fps tactile physics looks 10x more polished than DOM forms.
+2. **Exploit Procedural Beauty + Physics Juice.** A procedural 2D Canvas or lightweight procedural 3D (Three.js) game with crisp squash-and-stretch, sound synthesis (Web Audio API - no audio files needed!), and 60fps tactile physics looks 10x more polished than DOM forms.
 3. **Make the Daily Loop *Deterministic & Shared* (Seeded by Date):** Every player gets the *exact same* daily puzzle/scenario/map (via a date-seeded PRNG), so strategies, scores, and wild edge cases are directly comparable in the Reddit comments.
 4. **Weaponize Native Reddit Mechanics:**
    - Auto-generated daily posts via Devvit Scheduler.
@@ -91,7 +91,7 @@ Given the **4 equal judging criteria** and the **tight deadline (Dec 8, 2026, 6:
 Modern **Devvit Web** (`@devvit/web`, `@devvit/server`, `@devvit/client`) gives us a full client/server architecture natively embedded in Reddit:
 - **In-Line WebViews & Expanded Mode (`requestExpandedMode()`):** Render live Canvas/WebGL directly inside the feed card with zero click-to-launch friction, expanding seamlessly to full-screen play.
 - **Subreddit-Scoped Redis:** Atomic counters (`hIncrBy`, `hSetNX`), sorted sets (`zAdd`/`zRange`) for instant leaderboards, JSON/hash storage for shared daily world state, ghost trajectories, and streaks.
-- **Realtime (`connectRealtime` / `realtime.send`):** Live pub/sub across everyone viewing the same post—enables live community ripples, shared gauges, or ghost appearances without polling.
+- **Realtime (`connectRealtime` / `realtime.send`):** Live pub/sub across everyone viewing the same post - enables live community ripples, shared gauges, or ghost appearances without polling.
 - **Scheduler (`devvit.json` cron):** Automatically mints a fresh daily `reddit.submitCustomPost()` every day at reset with a new deterministic seed.
 - **Native Reddit API (`reddit.*`):** Programmatically assign dynamic user flairs (`setUserFlair`), read/post comments (`submitComment`, `getComments`), and pull player usernames/snoovatars directly into the game.
 

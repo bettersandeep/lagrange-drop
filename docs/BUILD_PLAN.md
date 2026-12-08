@@ -15,7 +15,7 @@ The working title is **Orbital Architect**, which is descriptive, but a punchier
 3. **SnooBit** / **PostOrbit** *(explicitly Reddit-flavored)*
 4. **RingRoute** *(clean, puzzle-y, NYT-Games-adjacent)*
 5. **Apoapsis Express** *(nerdy, charming, memorable)*
-6. **SlingDit!** *(homage to BridgeDit! — fun, though slightly derivative)*
+6. **SlingDit!** *(homage to BridgeDit! - fun, though slightly derivative)*
 
 *We can swap the display title in one config constant once you pick your favorite.*
 
@@ -40,10 +40,10 @@ The working title is **Orbital Architect**, which is descriptive, but a punchier
 
 ### The 4 Placeable Orbital Parts (Municipal Budget System)
 Every daily puzzle gives a **Budget** (e.g., `100 Credits`) and a **Par Budget** (e.g., `60 Credits`):
-1. **Boost Ring (`25 cr`)** — A glowing cyan 3D torus gate. When the rocket flies through it, it accelerates along the ring's facing direction (rotatable by dragging its handle or tapping to rotate 30°).
-2. **Gravity Buoy (`30 cr`)** — A warm amber miniature moonlet that exerts a gentle, clamped attractive pull, bending the rocket cleanly around planets or hazards.
-3. **Deflector Sail (`20 cr`)** — An angled reflective gold solar-sail panel that bounces the rocket cleanly with a crisp metallic chime (rotatable).
-4. **Repulsor Node (`35 cr`)** — A violet antimatter beacon that pushes the rocket away, ideal for shielding against black-hole/planet pull or dodging meteor lanes.
+1. **Boost Ring (`25 cr`)** - A glowing cyan 3D torus gate. When the rocket flies through it, it accelerates along the ring's facing direction (rotatable by dragging its handle or tapping to rotate 30°).
+2. **Gravity Buoy (`30 cr`)** - A warm amber miniature moonlet that exerts a gentle, clamped attractive pull, bending the rocket cleanly around planets or hazards.
+3. **Deflector Sail (`20 cr`)** - An angled reflective gold solar-sail panel that bounces the rocket cleanly with a crisp metallic chime (rotatable).
+4. **Repulsor Node (`35 cr`)** - A violet antimatter beacon that pushes the rocket away, ideal for shielding against black-hole/planet pull or dodging meteor lanes.
 
 ### Rocket & Win/Fail Loop
 - **Fixed Launch:** The rocket sits on the Launch Moon with a fixed launch heading (so this is a **construction/engineering game**, clearly distinct from *Gravity Golf*).
@@ -102,8 +102,8 @@ Every daily puzzle gives a **Budget** (e.g., `100 Credits`) and a **Par Budget**
 - [ ] **Step 1.3:** Run a Node verification test script confirming `levelGen.ts` + `physics.ts` produce deterministic, crash-free simulations across 30 consecutive daily seeds.
 
 ### Phase 2: Cozy 3D Three.js Scene & Procedural Web Audio
-- [ ] **Step 2.1:** Build `src/client/audio/synth.ts` — pure Web Audio API synthesizer (snap click, rotate tick, launch thruster rumble, boost ring arpeggio, buoy hum, sail ping, debris clink, crash thud, victory chord progression) with mute toggle and safe auto-resume on first user gesture.
-- [ ] **Step 2.2:** Build `src/client/scene/OrbitalScene.ts` — Three.js renderer with warm directional + hemisphere lighting, procedural low-poly icosahedron planetoids (biome colors, rotating cloud spheres, glowing atmosphere halo), orbital grid ring, starry background, 3D rocket mesh with exhaust particles, 3D meshes for all 4 placeable parts with selection/rotation gizmos, dotted trajectory preview line, animated debris satellites with hover tooltips, and smooth pointer raycasting (works on both desktop mouse and mobile touch).
+- [ ] **Step 2.1:** Build `src/client/audio/synth.ts` - pure Web Audio API synthesizer (snap click, rotate tick, launch thruster rumble, boost ring arpeggio, buoy hum, sail ping, debris clink, crash thud, victory chord progression) with mute toggle and safe auto-resume on first user gesture.
+- [ ] **Step 2.2:** Build `src/client/scene/OrbitalScene.ts` - Three.js renderer with warm directional + hemisphere lighting, procedural low-poly icosahedron planetoids (biome colors, rotating cloud spheres, glowing atmosphere halo), orbital grid ring, starry background, 3D rocket mesh with exhaust particles, 3D meshes for all 4 placeable parts with selection/rotation gizmos, dotted trajectory preview line, animated debris satellites with hover tooltips, and smooth pointer raycasting (works on both desktop mouse and mobile touch).
 
 ### Phase 3: React HUD, Inline Feed Preview & Core Game Flow
 - [ ] **Step 3.1:** Build `src/client/components/FeedSplash.tsx` (instant feed-card preview with live spinning planetoid, today's Day #, community deliveries & debris count, personal streak, and big **PLAY** button calling `requestExpandedMode()`).
@@ -112,11 +112,11 @@ Every daily puzzle gives a **Budget** (e.g., `100 Credits`) and a **Par Budget**
 
 ### Phase 4: Devvit Web Backend (Redis, Realtime, Flairs, Comments, Scheduler, UGC)
 - [ ] **Step 4.1:** Implement `src/server/index.ts` with `@devvit/web/server` (`reddit`, `redis`, `realtime`, `context`):
-  - `GET /api/init` — returns today's daily seed (or custom UGC post level data), user info, user streak, daily leaderboard (Redis Sorted Set), and recent community debris list (Redis List capped at 40 items).
-  - `POST /api/score` — validates & stores score in Redis sorted set, increments streak, updates dynamic user flair (`setUserFlair`).
-  - `POST /api/debris` — stores failed rocket satellite position + username (capped per user/day to prevent spam) and broadcasts via `realtime.send()` so live viewers see it shimmer in.
-  - `POST /api/comment` — posts a clean, formatted Blueprint Result Card straight to the current Reddit post via `reddit.submitComment()`.
-  - `POST /api/ugc/publish` — lets a player publish their verified custom solar diorama as a brand-new playable custom post via `reddit.submitCustomPost()`.
+  - `GET /api/init` - returns today's daily seed (or custom UGC post level data), user info, user streak, daily leaderboard (Redis Sorted Set), and recent community debris list (Redis List capped at 40 items).
+  - `POST /api/score` - validates & stores score in Redis sorted set, increments streak, updates dynamic user flair (`setUserFlair`).
+  - `POST /api/debris` - stores failed rocket satellite position + username (capped per user/day to prevent spam) and broadcasts via `realtime.send()` so live viewers see it shimmer in.
+  - `POST /api/comment` - posts a clean, formatted Blueprint Result Card straight to the current Reddit post via `reddit.submitComment()`.
+  - `POST /api/ugc/publish` - lets a player publish their verified custom solar diorama as a brand-new playable custom post via `reddit.submitCustomPost()`.
   - Scheduler handler (`/internal/scheduler/daily-post`) wired in `devvit.json` to auto-post a fresh Daily Diorama every day at UTC midnight.
 - [ ] **Step 4.2:** Build `src/client/components/UgcEditor.tsx` (clean modal/mode to drag Launch Moon, Target Station, and Asteroid positions, test-fly to verify solvability, name the level, and click **Publish as Reddit Post**).
 
