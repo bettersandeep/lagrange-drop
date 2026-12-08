@@ -94,31 +94,35 @@ export function snapLaunch(level: Level): Level['launch'] {
 export const isDebrisCleared = (d: Vec2, parts: readonly Part[]) =>
   parts.some((p) => dist2(d.x, d.z, p) < PART_DEBRIS_CLEAR * PART_DEBRIS_CLEAR);
 
+export const MIN_DEBRIS_GAP = 1.5;
+
 /**
- * Moves a debris point to a safe orbital spot: outside the planet (mesh, props, atmosphere, clouds,
- * and launch gantry), the launch ascent corridor, every asteroid, and the station, and inside the bounds.
- * Returns null if no safe spot is found (for example, a tiny arena packed with hazards).
+ * Moves a debris point to a safe orbital spot: well outside the planet (mesh, props, atmosphere,
+ * clouds, and launch gantry), the launch ascent corridor, every asteroid, the station, and any
+ * existing debris (so wrecks never stack on top of each other).
  */
-export function sanitizeDebrisPos(level: Level, x: number, z: number): Vec2 | null {
-  const clearance = level.planet.radius * 1.45 + 0.9; // MIN_PLANET_CLEARANCE
+export function sanitizeDebrisPos(level: Level, x: number, z: number, existing: readonly Vec2[] = []): Vec2 | null {
+  const clearance = level.planet.radius * 1.9 + 1.4; // MIN_PLANET_CLEARANCE (clear from all 3D angles)
   const maxR = level.bounds - 1.2;
   if (!Number.isFinite(x) || !Number.isFinite(z) || maxR < clearance + 0.35) return null;
   // `to` sits a little past `min`, so a pushed point does not fail the next check by rounding.
   const keepOut = [
     { x: 0, z: 0, min: clearance, to: clearance + 0.35 },
-    { x: level.launch.x, z: level.launch.z, min: 2.8, to: 2.9 },
-    ...level.asteroids.map((a) => ({ x: a.x, z: a.z, min: a.radius + 1.15, to: a.radius + 1.2 })),
-    { x: level.station.x, z: level.station.z, min: level.station.radius + 1.35, to: level.station.radius + 1.4 },
+    { x: level.launch.x, z: level.launch.z, min: 3.2, to: 3.3 },
+    ...level.asteroids.map((a) => ({ x: a.x, z: a.z, min: a.radius + 1.25, to: a.radius + 1.3 })),
+    { x: level.station.x, z: level.station.z, min: level.station.radius + 1.45, to: level.station.radius + 1.5 },
+    ...existing.map((d) => ({ x: d.x, z: d.z, min: MIN_DEBRIS_GAP, to: MIN_DEBRIS_GAP + 0.1 })),
   ];
-  for (let pass = 0; pass < 6; pass++) {
+  for (let pass = 0; pass < 10; pass++) {
     let moved = false;
     for (const c of keepOut) {
       const dx = x - c.x;
       const dz = z - c.z;
       const d = Math.sqrt(dx * dx + dz * dz);
       if (d >= c.min) continue;
-      const [ux, uz] = d < 1e-9 ? [1, 0] : [dx / d, dz / d];
-      // Near the edge, exit on the far side of the obstacle instead of fighting the bounds clamp.
+      // If two points are identical, use a deterministic angled escape vector instead of always +X.
+      const ang = (pass * 1.7 + c.x * 0.9 + c.z * 1.3) % TAU;
+      const [ux, uz] = d < 1e-6 ? [Math.cos(ang), Math.sin(ang)] : [dx / d, dz / d];
       const fx = c.x + ux * c.to;
       const fz = c.z + uz * c.to;
       const k = fx * fx + fz * fz > maxR * maxR ? -c.to : c.to;

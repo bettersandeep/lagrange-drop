@@ -407,7 +407,9 @@ app.post('/api/debris', async (c) => {
   }
   if (!sim) return fail(422, 'This build delivers. Wreckage rejected.');
   // Escaped rockets stop just past the boundary; crashes can end inside the planet or a hazard.
-  const p = sanitizeDebrisPos(level, sim.end.x, sim.end.z) ?? fail(422, 'No safe orbit for this debris');
+  const p =
+    sanitizeDebrisPos(level, sim.end.x, sim.end.z, [...level.debris, ...community]) ??
+    fail(422, 'No safe orbit for this debris');
 
   if ((await bumpDailyCounter(`debriscap:${scope.key}:${username}`)) > DEBRIS_PER_USER_PER_DAY) {
     return fail(429, `Max ${DEBRIS_PER_USER_PER_DAY} debris per day`);

@@ -226,54 +226,93 @@ function planetSampler(seed: number): PlanetSampler {
   };
 }
 
-/** Subtle recessed ocean shell so the globe stays cleanly round while coasts step gently up. */
-const OCEAN = -0.012;
 
 /**
- * Height as a fraction of the radius: keeps the planet cleanly round (0.988 R oceans,
- * 1.00–1.022 R continents, subtle 1.05 R ridges) while 3D props provide bold silhouette detail.
+ * Height as a fraction of the radius for the extruded continent shell:
+ * land sits crisply raised at ~1.028–1.044 R with gentle sculpted facets,
+ * while ocean vertices drop sharply inside the 0.992 R ocean sphere to form clean 3D beveled coastlines.
  */
-function planetHeight({ e, mountain, valley, crater, cap }: PlanetSample): number {
-  if (e <= 0) return OCEAN + cap * 0.018;
-  const t = Math.min(e / 0.6, 1) * 3;
-  const terrace = (Math.floor(t) + smooth(0.75, 1, t % 1)) / 3;
-  let h = 0.022 * terrace + mountain * 0.032 + crater * 0.018;
-  h += (-0.008 - h) * valley;
-  return Math.max(h, OCEAN + 0.006) + cap * 0.01;
+function planetHeight({ e, mountain, cap }: PlanetSample): number {
+  if (e <= 0) return -0.045 + cap * 0.075;
+  const hill = smooth(0, 0.55, e) * 0.018 + mountain * 0.018;
+  return 0.042 + hill + cap * 0.01;
 }
 
 type BiomeColors = { planet: number; accent: number; ocean: number; clouds: number };
 
-/** Fine-faceted low-poly home planet with one flat biome color per face. */
+/**
+ * Deterministically nudges each vertex tangentially along the unit sphere so regular icosahedron
+ * triangles become bold, non-uniform origami/Delaunay polygons (some wide, some narrow).
+ * Keyed purely by initial vertex position, so shared vertices across non-indexed faces never crack.
+ */
+function organicSphere(detail: number, tangentJitter: number): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1, detail);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    const jx = (hash3(v.x, v.y, v.z) - 0.5) * tangentJitter;
+    const jy = (hash3(v.y, v.z, v.x) - 0.5) * tangentJitter;
+    const jz = (hash3(v.z, v.x, v.y) - 0.5) * tangentJitter;
+    v.set(v.x + jx, v.y + jy, v.z + jz).normalize();
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  return geo;
+}
+
+/** Clean faceted ocean sphere with bold, non-uniform paper-craft triangles. */
+function oceanMesh(R: number, color: number): THREE.Mesh {
+  const geo = sculpt(organicSphere(3, 0.16), R * 0.992, (n) => (hash3(n.x, n.y, n.z) - 0.5) * 0.036);
+  return new THREE.Mesh(geo, flat(color, { roughness: 0.48, metalness: 0.05 }));
+}
+
+/**
+ * Extruded continent & polar-cap shell with bold, non-uniform triangles sitting cleanly atop the ocean.
+ * Drops underwater faces so only crisp raised 3D landmasses with deep shadowed coastal cliffs remain.
+ */
 function planetGeometry(R: number, colors: BiomeColors, sample: PlanetSampler): THREE.BufferGeometry {
-  const geo = sculpt(new THREE.IcosahedronGeometry(1, 4), R, (n) => planetHeight(sample(n)));
-  const ocean = new THREE.Color(colors.ocean);
-  const land = new THREE.Color(colors.planet);
-  const accent = new THREE.Color(colors.accent);
-  const snow = new THREE.Color(colors.clouds);
-  const deep = ocean.clone().multiplyScalar(0.5);
-  const shallow = ocean.clone().lerp(new THREE.Color(0x6ff2e0), 0.45);
-  const sand = accent.clone().lerp(snow, 0.35);
-  const low = land.clone().multiplyScalar(0.78);
-  const high = land.clone().lerp(accent, 0.55).multiplyScalar(1.08);
-  const shadow = land.clone().multiplyScalar(0.5);
-  const rim = land.clone().lerp(snow, 0.35);
-  const lush = land.clone().lerp(new THREE.Color(0x2f8a4a), 0.35).multiplyScalar(0.55);
-  const river = ocean.clone().multiplyScalar(0.75);
-  const rock = land.clone().lerp(accent, 0.3).multiplyScalar(0.62);
-  return paintFaces(geo, (n, out) => {
-    const { e, mountain, valley, crater, cap } = sample(n);
-    if (e < 0) out.lerpColors(shallow, ocean, smooth(0, 0.08, -e)).lerp(deep, smooth(0.08, 0.6, -e));
-    else if (e < 0.035) out.copy(sand);
-    else if (e < 0.3) out.lerpColors(low, land, (e - 0.035) / 0.265);
-    else out.lerpColors(land, high, smooth(0.3, 0.6, e));
-    out.lerp(lush, smooth(0.15, 0.5, valley)).lerp(river, smooth(0.7, 0.95, valley)); // canyon walls and riverbeds
-    out.lerp(rock, smooth(0.15, 0.45, mountain)).lerp(snow, smooth(0.5, 0.8, mountain)); // bare ridges, snowy peaks
-    if (crater < -0.15) out.lerp(shadow, Math.min(1, -crater));
-    else if (crater > 0.08) out.lerp(rim, Math.min(1, crater * 2.5));
-    out.lerp(snow, cap);
-    out.offsetHSL((hash3(n.x, n.y, n.z) - 0.5) * 0.02, 0, (hash3(n.z, n.x, n.y) - 0.5) * 0.07);
+  const full = sculpt(organicSphere(4, 0.11), R, (n) => {
+    const h = planetHeight(sample(n));
+    return h + (hash3(n.x, n.y, n.z) - 0.5) * 0.026;
   });
+  const srcPos = full.getAttribute('position') as THREE.BufferAttribute;
+  const keepPos: number[] = [];
+  const keepCol: number[] = [];
+  const land = new THREE.Color(colors.planet);
+  const high = land.clone().lerp(new THREE.Color(colors.accent), 0.35);
+  const bevel = land.clone().multiplyScalar(0.72);
+  const snow = new THREE.Color(colors.clouds);
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const mid = new THREE.Vector3();
+  const col = new THREE.Color();
+  const cutR = R * 0.986;
+
+  for (let i = 0; i < srcPos.count; i += 3) {
+    a.fromBufferAttribute(srcPos, i);
+    b.fromBufferAttribute(srcPos, i + 1);
+    c.fromBufferAttribute(srcPos, i + 2);
+    const la = a.length();
+    const lb = b.length();
+    const lc = c.length();
+    // Drop pure underwater triangles; keep land interior and crisp coastal bevel walls.
+    if (la < cutR && lb < cutR && lc < cutR) continue;
+    keepPos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    mid.copy(a).add(b).add(c).normalize();
+    const { e, mountain, cap } = sample(mid);
+    const isBevel = la < cutR || lb < cutR || lc < cutR;
+    if (isBevel) col.copy(bevel);
+    else col.lerpColors(land, high, smooth(0.15, 0.65, e) * 0.7 + mountain * 0.3);
+    col.lerp(snow, smooth(0.15, 0.75, cap));
+    for (let k = 0; k < 3; k++) keepCol.push(col.r, col.g, col.b);
+  }
+  full.dispose();
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(keepPos, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(keepCol, 3));
+  out.computeVertexNormals();
+  return out;
 }
 
 /** Cone with its base on y = 0. */
@@ -531,18 +570,20 @@ function paintFaces(geo: THREE.BufferGeometry, paint: (n: THREE.Vector3, out: TH
   return geo;
 }
 
-/** Craggy, cratered space rock with per-face color variation. Deterministic for a given seed. */
+/** Craggy, cratered space rock with bold non-uniform facets matching Earth's paper-craft style. */
 function rockGeometry(radius: number, seed: number, base: THREE.ColorRepresentation, detail = 2): THREE.BufferGeometry {
   const craters = makeCraters(seed, 3, [0.35, 0.6], [0.08, 0.14]);
   const height = (n: THREE.Vector3) =>
-    0.12 * (Math.abs(fbm(n, seed, 3)) * 2 - 0.6) + 0.06 * fbm(n, seed + 7, 4) + craterAt(n, craters);
-  const geo = sculpt(new THREE.IcosahedronGeometry(1, detail), radius, height);
+    0.13 * (Math.abs(fbm(n, seed, 3)) * 2 - 0.55) + 0.06 * fbm(n, seed + 7, 3) + craterAt(n, craters);
+  const geo = sculpt(organicSphere(detail, 0.24), radius, height);
   const rng = mulberry32(seed ^ 0x9e3779b9);
-  geo.scale(range(rng, 0.9, 1.15), range(rng, 0.8, 1), range(rng, 0.9, 1.1)); // lumpy, not a ball
+  geo.scale(range(rng, 0.88, 1.16), range(rng, 0.78, 1.02), range(rng, 0.88, 1.12)); // lumpy, not a ball
   const rock = new THREE.Color(base);
+  const dark = rock.clone().multiplyScalar(0.72);
+  const hi = rock.clone().multiplyScalar(1.18);
   return paintFaces(geo, (n, out) => {
     const h = height(n);
-    out.copy(rock).offsetHSL((hash3(n.x, n.y, n.z) - 0.5) * 0.03, 0, (hash3(n.z, n.x, n.y) - 0.5) * 0.08 + h * 0.6);
+    out.lerpColors(dark, hi, smooth(-0.18, 0.18, h));
   });
 }
 
@@ -932,61 +973,56 @@ function buildPart(kind: PartKind): PartView {
       opacityOf(halo).opacity = 0.4 + 0.15 * Math.sin(t * 2 + phase());
     };
   } else {
-    // Pulsar: a faceted ice-blue neutron star on a tilted magnetic axis (local Y of `tilted`).
-    // Twin relativistic jets leave the poles and sweep like a lighthouse as the star spins;
-    // dipole field lines (r = L sin^2 theta) loop from pole to pole.
+    // Pulsar: blazing miniature neutron star with a glowing tilted accretion disk, twin polar
+    // lighthouse beams, and an outward-expanding repulsion wave on the orbital plane.
     const spinner = new THREE.Group();
-    spinner.position.y = 0.4;
+    spinner.position.y = 0.36;
     const tilted = new THREE.Group();
-    tilted.rotation.z = 0.5;
-    const starR = 0.13;
+    tilted.rotation.z = 0.38;
+    const starR = 0.19;
     const core = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(starR, 1),
-      flat(0xeaf8ff, { emissive: 0xeaf8ff, emissiveIntensity: 0.85, metalness: 0.3, roughness: 0.2 }),
+      new THREE.IcosahedronGeometry(starR, 2),
+      flat(0xffffff, { emissive: 0xdff6ff, emissiveIntensity: 1.1, metalness: 0.15, roughness: 0.15 }),
     );
-    const innerHalo = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 14), glow(0x8fdcff, 0.45));
-    tilted.add(core, innerHalo, new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 14), glow(0x4aa8ff, 0.12)));
-    const len = 1.5;
+    const innerHalo = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), glow(0x7dd3fc, 0.45));
+    const outerHalo = new THREE.Mesh(new THREE.SphereGeometry(0.46, 20, 14), glow(0x818cf8, 0.16));
+    // Glowing layered accretion disk (hot inner gold-white -> outer cyan-violet)
+    const diskInner = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.44, 36).rotateX(-Math.PI / 2), glowSide(0xfff1c2, 0.72));
+    const diskMid = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.68, 36).rotateX(-Math.PI / 2), glowSide(0x67e8f9, 0.45));
+    const diskOuter = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.88, 36).rotateX(-Math.PI / 2), glowSide(0xa78bfa, 0.24));
+    tilted.add(core, innerHalo, outerHalo, diskInner, diskMid, diskOuter);
+    // Twin sleek polar lighthouse beams
+    const len = 1.05;
     const jetMats: THREE.MeshBasicMaterial[] = [];
     for (const s of [1, -1]) {
       const jet = new THREE.Group();
-      const outer = glowSide(0xa77bff, 0.22);
-      const inner = glowSide(0xd8fbff, 0.75);
+      const outer = glowSide(0x818cf8, 0.24);
+      const inner = glowSide(0xe0f7ff, 0.78);
       jetMats.push(inner);
       jet.add(
-        new THREE.Mesh(new THREE.ConeGeometry(0.17, len, 20, 1, true).rotateX(Math.PI).translate(0, len / 2 + starR * 0.6, 0), outer),
-        new THREE.Mesh(new THREE.ConeGeometry(0.045, len * 0.92, 10, 1, true).rotateX(Math.PI).translate(0, (len * 0.92) / 2 + starR * 0.6, 0), inner),
+        new THREE.Mesh(new THREE.ConeGeometry(0.13, len, 18, 1, true).rotateX(Math.PI).translate(0, len / 2 + starR * 0.7, 0), outer),
+        new THREE.Mesh(new THREE.ConeGeometry(0.038, len * 0.9, 10, 1, true).rotateX(Math.PI).translate(0, (len * 0.9) / 2 + starR * 0.7, 0), inner),
       );
       if (s < 0) jet.rotation.x = Math.PI;
       tilted.add(jet);
     }
-    const arches = [0, 1, 2].map((i) => {
-      const L = 0.78;
-      const t0 = Math.asin(Math.sqrt(starR / L));
-      const pts = Array.from({ length: 33 }, (_, k) => {
-        const th = t0 + ((Math.PI - 2 * t0) * k) / 32;
-        const r = L * Math.sin(th) ** 2;
-        return v3(r * Math.sin(th), r * Math.cos(th), 0);
-      });
-      const arch = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.009, 5),
-        glow(i % 2 ? 0xb38bff : 0x7fe9ff, 0.7),
-      );
-      arch.rotation.y = (i / 3) * Math.PI * 2;
-      tilted.add(arch);
-      return arch;
-    });
     spinner.add(tilted);
+    // Subtle outward repulsion wave ring on the orbital plane so players read "pushes craft away"
+    const wave = flatRing(0.45, 0.52, glow(0x7dd3fc, 0.55));
+    wave.position.y = 0.02;
     const field = flatRing(FIELD_RADIUS - 0.015, FIELD_RADIUS, glow(0x9fd8ff, 0.2));
     fixed.push(field);
-    group.add(spinner, field);
+    group.add(spinner, wave, field);
     anim = (t, dt) => {
-      spinner.rotation.y += dt * 3.2;
-      spinner.position.y = 0.4 + Math.sin(t * 2) * 0.05;
-      core.scale.setScalar(1 + 0.08 * Math.sin(t * 18));
-      opacityOf(innerHalo).opacity = 0.35 + 0.15 * Math.sin(t * 18);
-      for (const m of jetMats) m.opacity = 0.6 + 0.2 * Math.sin(t * 9);
-      arches.forEach((a, i) => (opacityOf(a).opacity = 0.5 + 0.25 * Math.sin(t * 3 + i * 2.1)));
+      spinner.rotation.y += dt * 1.8;
+      diskMid.rotation.y -= dt * 1.1;
+      spinner.position.y = 0.36 + Math.sin(t * 2) * 0.04;
+      core.scale.setScalar(1 + 0.07 * Math.sin(t * 14));
+      opacityOf(innerHalo).opacity = 0.38 + 0.14 * Math.sin(t * 14);
+      for (const m of jetMats) m.opacity = 0.65 + 0.18 * Math.sin(t * 7);
+      const w = (t * 0.75 + phase()) % 1;
+      wave.scale.setScalar(0.7 + w * 2.1);
+      opacityOf(wave).opacity = (1 - w) * 0.5;
     };
   }
   // The Aerobrake cloud fills its drag radius exactly, so it stays at true scale.
@@ -1821,6 +1857,149 @@ export class OrbitalScene {
     if (this.planetPivot) this.planetPivot.rotation.y = theta;
   }
 
+  /** Renders 3 crisp offscreen 3D photos of the real game assets for the onboarding modal. */
+  captureTutorialShots(): [string, string, string] {
+    const W = 520;
+    const H = 260;
+    const prevSize = new THREE.Vector2();
+    this.renderer.getSize(prevSize);
+    const prevRatio = this.renderer.getPixelRatio();
+    const cam = new THREE.PerspectiveCamera(34, W / H, 0.1, 100);
+    const renderOne = (populate: (s: THREE.Scene) => void, camPos: [number, number, number], lookAt: [number, number, number]): string => {
+      const s = new THREE.Scene();
+      s.background = new THREE.Color(0x131d2d);
+      s.add(new THREE.HemisphereLight(0xfff4e0, 0x26354d, 1.35));
+      const key = new THREE.DirectionalLight(0xffe6c2, 2.3);
+      key.position.set(8, 12, 10);
+      s.add(key);
+      const rim = new THREE.DirectionalLight(0x5ce1e6, 0.7);
+      rim.position.set(-10, 4, -8);
+      s.add(rim);
+      populate(s);
+      cam.position.set(...camPos);
+      cam.lookAt(...lookAt);
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(W, H, false);
+      this.renderer.render(s, cam);
+      const url = this.renderer.domElement.toDataURL('image/png');
+      disposeObject(s);
+      return url;
+    };
+
+    const meadow = biomeOf('meadow').colors;
+    const sample = planetSampler(2026);
+
+    // Shot 1: Actual 3D Earth + LVM3 Rocket + Ion Gate + ISS Modular Station
+    const s1 = renderOne(
+      (s) => {
+        const R = 1.65;
+        const pGeo = planetGeometry(R, meadow, sample);
+        const planet = new THREE.Mesh(pGeo, flat(0xffffff, { vertexColors: true, roughness: 0.78 }));
+        planet.add(oceanMesh(R, meadow.ocean));
+        planet.position.set(-3.1, -0.35, 0);
+        planet.rotation.set(0.25, 0.9, 0.25);
+        s.add(planet);
+
+        const rocket = buildRocket().group;
+        rocket.position.set(-1.0, 0.55, 0.3);
+        rocket.rotation.set(0, 0.25, 0.42);
+        rocket.scale.setScalar(1.15);
+        s.add(rocket);
+
+        const gate = buildPart('ring').group;
+        gate.position.set(0.65, 0.35, 0);
+        gate.rotation.y = 0.25;
+        gate.scale.setScalar(0.72);
+        s.add(gate);
+
+        const station = buildStation(1.1).group;
+        station.position.set(3.2, 0.15, -0.2);
+        station.rotation.set(0.35, -0.5, 0.15);
+        station.scale.setScalar(0.88);
+        s.add(station);
+
+        const rock = new THREE.Mesh(rockGeometry(0.55, 42, 0x8a7a6e), flat(0xffffff, { vertexColors: true }));
+        rock.position.set(1.4, -1.25, 0.5);
+        s.add(rock);
+      },
+      [0, 3.2, 8.6],
+      [0.1, 0, 0],
+    );
+
+    // Shot 2: Actual 3D Ion Gate + Golden Aim Handle + Solar Sail + Pulsar
+    const s2 = renderOne(
+      (s) => {
+        const gate = buildPart('ring').group;
+        gate.position.set(-1.9, 0, 0);
+        gate.rotation.y = 0.45;
+        gate.scale.setScalar(0.85);
+        s.add(gate);
+
+        const aim = buildAimHandle().group;
+        aim.position.set(-1.9, 0.05, 0);
+        aim.rotation.y = 0.45;
+        aim.scale.setScalar(0.75);
+        s.add(aim);
+
+        const sail = buildPart('sail').group;
+        sail.position.set(0.7, 0.1, 0.1);
+        sail.rotation.y = -0.5;
+        sail.scale.setScalar(0.88);
+        s.add(sail);
+
+        const pulsar = buildPart('repulsor').group;
+        pulsar.position.set(2.9, 0.05, -0.2);
+        pulsar.scale.setScalar(0.95);
+        s.add(pulsar);
+      },
+      [0.3, 3.4, 6.8],
+      [0.3, 0.15, 0],
+    );
+
+    // Shot 3: Actual 3D Broken Space Wreckage + LVM3 Rocket + ISS Station
+    const s3 = renderOne(
+      (s) => {
+        const w0 = buildDebris(0, '#f97316').group;
+        w0.position.set(-2.3, 0.2, 0.2);
+        w0.rotation.set(0.3, 0.5, -0.4);
+        w0.scale.setScalar(1.85);
+        s.add(w0);
+
+        const w2 = buildDebris(2, '#38bdf8').group;
+        w2.position.set(-0.2, -0.1, 0.4);
+        w2.rotation.set(-0.3, 0.9, 0.3);
+        w2.scale.setScalar(1.85);
+        s.add(w2);
+
+        const w3 = buildDebris(3, '#e5a93b').group;
+        w3.position.set(1.6, 0.5, -0.2);
+        w3.rotation.set(0.4, -0.6, 0.5);
+        w3.scale.setScalar(1.75);
+        s.add(w3);
+
+        const station = buildStation(1.1).group;
+        station.position.set(3.2, -0.2, -0.5);
+        station.rotation.set(0.35, -0.5, 0.1);
+        station.scale.setScalar(0.72);
+        s.add(station);
+
+        const rocket = buildRocket().group;
+        rocket.position.set(-1.3, -0.9, 0.6);
+        rocket.rotation.set(0, 0.3, 0.55);
+        rocket.scale.setScalar(1.1);
+        s.add(rocket);
+      },
+      [0.3, 2.8, 7.2],
+      [0.3, 0, 0],
+    );
+
+    // Restore main viewport size & re-render main scene immediately so there is zero flicker.
+    this.renderer.setPixelRatio(prevRatio);
+    this.renderer.setSize(prevSize.x, prevSize.y, false);
+    this.renderer.render(this.scene, this.camera);
+    return [s1, s2, s3];
+  }
+
   dispose(): void {
     this.renderer.setAnimationLoop(null);
     this.resizeObs.disconnect();
@@ -1878,9 +2057,31 @@ export class OrbitalScene {
     u.uAuroraC.value.set(c);
     this.hemi.groundColor.set(colors.sky).offsetHSL(0, 0, 0.1);
 
-    // Orbital reference: glowing escape boundary plus faint guide circles.
+    // Orbital reference: glowing escape boundary, Keplerian elliptical orbital tracks (Earth at focus),
+    // and dashed cyan SOI cutoff ring.
     this.world.add(flatRing(level.bounds - 0.07, level.bounds + 0.07, glow(colors.atmosphere, 0.35)));
-    for (let r = 6; r < level.bounds - 1; r += 4) this.world.add(flatRing(r - 0.025, r + 0.025, glow(0xffffff, 0.05)));
+    const guideEllipses: [number, number, number][] = [
+      [8.2, 0.24, 0.35],
+      [11.8, 0.28, -0.55],
+      [15.4, 0.22, 1.15],
+    ];
+    for (const [a, ecc, rot] of guideEllipses) {
+      if (a * (1 + ecc) > level.bounds - 0.6) continue;
+      const b = a * Math.sqrt(1 - ecc * ecc);
+      const focus = a * ecc;
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i < 96; i++) {
+        const th = (i / 96) * Math.PI * 2;
+        const ex = a * Math.cos(th) - focus;
+        const ez = b * Math.sin(th);
+        pts.push(new THREE.Vector3(ex * Math.cos(rot) - ez * Math.sin(rot), -0.025, ex * Math.sin(rot) + ez * Math.cos(rot)));
+      }
+      const ell = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, depthWrite: false }),
+      );
+      this.world.add(ell);
+    }
     // Earth's sphere of influence: planet gravity ends at this dashed ring.
     const soiRing = dashedCircle(planetSoi(level.planet), 0x5ce1e6, 0.32);
     soiRing.position.y = -0.02;
@@ -1894,9 +2095,40 @@ export class OrbitalScene {
     const R = level.planet.radius;
     const sample = planetSampler(level.seed);
     const planetGeo = planetGeometry(R, colors, sample);
-    this.planet = new THREE.Mesh(planetGeo, flat(0xffffff, { vertexColors: true, roughness: 0.9 }));
+    this.planet = new THREE.Mesh(planetGeo, flat(0xffffff, { vertexColors: true, roughness: 0.78 }));
+    this.planet.add(oceanMesh(R, colors.ocean));
     this.planet.add(planetProps(planetGeo, sample, level.seed, R, level.biome, colors));
     this.planet.rotation.z = 0.3;
+    // Rotate the planet mesh around Y so the launch gantry sits on a coastal landmass overlooking
+    // open ocean in the prograde direction (just like Houston / Cape Canaveral / Sriharikota).
+    {
+      const padDir = new THREE.Vector3(level.launch.x, 0, level.launch.z).normalize();
+      const aheadDir = new THREE.Vector3(padDir.z, 0, -padDir.x).multiplyScalar(0.22).add(padDir).normalize();
+      const invQ = new THREE.Quaternion();
+      const tmp = new THREE.Vector3();
+      const tmpAhead = new THREE.Vector3();
+      let bestY = 0;
+      let bestScore = -Infinity;
+      for (let i = 0; i < 72; i++) {
+        const ry = (i / 72) * Math.PI * 2;
+        this.planet.rotation.set(0, ry, 0.3);
+        this.planet.updateMatrix();
+        invQ.copy(this.planet.quaternion).invert();
+        const at = sample(tmp.copy(padDir).applyQuaternion(invQ));
+        const ahead = sample(tmpAhead.copy(aheadDir).applyQuaternion(invQ));
+        // Prefer solid coastal land (e > 0.04, not polar ice) right next to open ocean downrange.
+        const score =
+          (at.e > 0.04 ? 2 : at.e * 10) -
+          Math.abs(at.e - 0.14) * 3 -
+          at.cap * 4 +
+          (ahead.e <= 0 ? 1.5 : -ahead.e * 2);
+        if (score > bestScore) {
+          bestScore = score;
+          bestY = ry;
+        }
+      }
+      this.planet.rotation.set(0, bestY, 0.3);
+    }
     this.planetPivot.add(this.planet);
 
     // Atmosphere rim halo (fresnel on the back faces of a slightly larger sphere).

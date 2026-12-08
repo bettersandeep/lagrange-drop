@@ -255,7 +255,7 @@ const mock = (() => {
         .map((debris) => simulate({ ...lvl, debris }, req.parts, { launchSpin }))
         .find((r) => r.outcome !== 'delivered');
       if (!run) throw new ApiError('This build delivers. Wreckage rejected.', 422);
-      const p = sanitizeDebrisPos(lvl, run.end.x, run.end.z);
+      const p = sanitizeDebrisPos(lvl, run.end.x, run.end.z, [...lvl.debris, ...community()]);
       if (!p) throw new ApiError('No safe orbit for this debris', 422);
       const createdAt = Date.now();
       const d: CommunityDebris = { id: `${LOCAL_USER}-${createdAt}`, x: p.x, z: p.z, user: LOCAL_USER, createdAt };

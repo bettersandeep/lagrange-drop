@@ -431,7 +431,9 @@ export function App() {
         />
       )}
 
-      {tutorial && !splash && <TutorialModal onClose={closeTutorial} />}
+      {tutorial && !splash && (
+        <TutorialModal shots={sceneRef.current?.captureTutorialShots()} onClose={closeTutorial} />
+      )}
 
       {board && init && (
         <div className="modal-backdrop" onClick={() => setBoard(false)}>

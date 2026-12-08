@@ -81,7 +81,7 @@ for (let d = 0; d < DAYS; d++) {
     const p = sanitizeDebrisPos(level, x, z);
     return (
       p !== null &&
-      Math.hypot(p.x, p.z) >= level.planet.radius * 1.45 + 0.9 &&
+      Math.hypot(p.x, p.z) >= level.planet.radius * 1.9 + 1.4 &&
       Math.hypot(p.x, p.z) <= level.bounds - 1.2 + 1e-9 &&
       level.asteroids.every((r) => Math.hypot(p.x - r.x, p.z - r.z) >= r.radius + 1.15) &&
       Math.hypot(p.x - level.station.x, p.z - level.station.z) >= level.station.radius + 1.35

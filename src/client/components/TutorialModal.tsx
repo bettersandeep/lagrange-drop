@@ -217,17 +217,22 @@ const STEPS: { title: string; body: string; art: ReactNode }[] = [
   },
 ];
 
-export function TutorialModal({ onClose }: { onClose: () => void }) {
+export function TutorialModal({ shots, onClose }: { shots?: [string, string, string]; onClose: () => void }) {
   const [i, setI] = useState(0);
   const step = STEPS[i]!;
   const last = i === STEPS.length - 1;
+  const photo = shots?.[i];
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal panel tutorial" role="dialog" aria-label="How to play" onClick={(e) => e.stopPropagation()}>
         <div className="tut-art">
-          <svg viewBox="0 0 250 128" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-            {step.art}
-          </svg>
+          {photo ? (
+            <img src={photo} alt={step.title} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+          ) : (
+            <svg viewBox="0 0 250 128" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              {step.art}
+            </svg>
+          )}
         </div>
         <div className="tut-step">
           Step {i + 1} of {STEPS.length}
