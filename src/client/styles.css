@@ -1272,6 +1272,11 @@ svg {
   .flight-id {
     justify-self: start;
     max-width: 100%;
+    overflow: hidden;
+  }
+  .badge-theme,
+  .hide-flying-sm {
+    display: none;
   }
   .ugc {
     top: calc(var(--gap) + var(--safe-t) + 2 * var(--strip-h) + 14px);

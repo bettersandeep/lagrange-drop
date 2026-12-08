@@ -221,11 +221,11 @@ export function GameHUD(p: Props) {
             {p.title}
           </span>
           {/* Last word only ("Mossy Meadow" -> "Meadow") so the plate never truncates. */}
-          <span className={`badge biome-${p.level.biome}`} title={biomeOf(p.level.biome).name}>
+          <span className={`badge biome-${p.level.biome} ${p.phase === 'flying' && p.telemetry ? 'hide-flying-sm' : ''}`} title={biomeOf(p.level.biome).name}>
             {biomeOf(p.level.biome).name.split(' ').pop()}
           </span>
           {!p.ugc && p.level.theme && (
-            <span className="badge" style={{ color: 'var(--brass)' }} title={p.level.theme.note}>
+            <span className="badge badge-theme" style={{ color: 'var(--brass)' }} title={p.level.theme.note}>
               {p.level.theme.label}
             </span>
           )}
