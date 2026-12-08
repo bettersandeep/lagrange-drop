@@ -1,8 +1,20 @@
 // Generates 30 consecutive daily levels and checks determinism, solvability, and numeric sanity.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { generateDailyLevel } from '../src/shared/levelGen';
-import { LAUNCH_ALTITUDE, dir, previewTrajectory, scoreRun, simulate } from '../src/shared/physics';
+import { EXPLOIT_SPINS, generateDailyLevel } from '../src/shared/levelGen';
+import { isDeepStrictEqual as deepEq } from 'node:util';
+import {
+  ASCENT_STEPS,
+  LAUNCH_ALTITUDE,
+  dir,
+  normalizeSpin,
+  planetSoi,
+  previewTrajectory,
+  sanitizeDebrisPos,
+  scoreRun,
+  simulate,
+  spinXZ,
+} from '../src/shared/physics';
 import { dayKeyOf, int, mulberry32, range } from '../src/shared/prng';
 import type { Part, PartKind, SimResult } from '../src/shared/types';
 
@@ -12,6 +24,14 @@ const KINDS: PartKind[] = ['ring', 'buoy', 'sail', 'repulsor', 'nebula'];
 
 const finite = (r: SimResult) =>
   r.path.every(Number.isFinite) && Number.isFinite(r.end.x) && Number.isFinite(r.end.z);
+
+// Engine-independent sin/cos inside spinXZ must match Math.sin/cos, and normalizeSpin must stay in [0, 2*PI).
+for (let t = -20; t <= 20; t += 0.001) {
+  const p = spinXZ({ x: 1, z: 0 }, t);
+  assert.ok(Math.abs(p.x - Math.cos(t)) < 1e-14 && Math.abs(p.z + Math.sin(t)) < 1e-14, `spinXZ wrong at ${t}`);
+  const n = normalizeSpin(t);
+  assert.ok(n >= 0 && n < 2 * Math.PI && Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-9, `normalizeSpin(${t}) = ${n}`);
+}
 
 const digest = createHash('sha256');
 const rows: string[] = [];
@@ -26,24 +46,82 @@ for (let d = 0; d < DAYS; d++) {
   const { level, reference } = a;
   assert.equal(level.debris.length, 12, `${dayKey}: expected 12 starter debris`);
   assert.ok(level.debris.every((s) => s.variant !== undefined && /^#[0-9a-f]{6}$/.test(s.accent ?? '')), `${dayKey}: debris livery`);
+  // Starter debris is already safe; wrecks at the core, on the surface, in a rock, or past the bounds get moved to a safe spot.
+  const safe = (x: number, z: number) => {
+    const p = sanitizeDebrisPos(level, x, z);
+    return (
+      p !== null &&
+      Math.hypot(p.x, p.z) >= level.planet.radius * 1.45 + 0.9 &&
+      Math.hypot(p.x, p.z) <= level.bounds - 1.2 + 1e-9 &&
+      level.asteroids.every((r) => Math.hypot(p.x - r.x, p.z - r.z) >= r.radius + 1.15) &&
+      Math.hypot(p.x - level.station.x, p.z - level.station.z) >= level.station.radius + 1.35
+    );
+  };
+  assert.ok(level.debris.every((d) => deepEq(sanitizeDebrisPos(level, d.x, d.z), { x: d.x, z: d.z })), `${dayKey}: unsafe starter debris`);
+  const rock = level.asteroids[0]!;
+  for (const [x, z] of [[0, 0], [level.launch.x, level.launch.z], [rock.x, rock.z], [level.bounds + 1, 0]] as const) {
+    assert.ok(safe(x, z), `${dayKey}: sanitizeDebrisPos(${x}, ${z}) not safe`);
+  }
 
   // Launch sits on the surface, heading prograde (counter-clockwise) and outward.
   const { x: lx, z: lz } = level.launch;
   const lv = dir(level.launch.rot);
   assert.ok(Math.abs(Math.hypot(lx, lz) - level.planet.radius - LAUNCH_ALTITUDE) < 1e-9, `${dayKey}: launch off surface`);
   assert.ok(lx * lv.z - lz * lv.x > 0 && lx * lv.x + lz * lv.z > 0, `${dayKey}: launch not prograde+outward`);
-  // A launch straight down must crash at once, never ghost through the planet.
+  // Gravity turn: the first step climbs straight up (radially), and the path pitches over onto the
+  // launch heading by the end of the ascent burn.
+  const climb = simulate(level, [], { maxTime: (ASCENT_STEPS + 1) / 120 });
+  const [x0, z0, x1, z1] = climb.path;
+  const up = ((x1! - x0!) * lx + (z1! - z0!) * lz) / (Math.hypot(x1! - x0!, z1! - z0!) * Math.hypot(lx, lz));
+  assert.ok(up > 0.9999, `${dayKey}: lift-off not vertical (cos ${up})`);
+  const n = climb.path.length;
+  const hx = climb.path[n - 2]! - climb.path[n - 4]!;
+  const hz = climb.path[n - 1]! - climb.path[n - 3]!;
+  assert.ok((hx * lv.x + hz * lv.z) / Math.hypot(hx, hz) > 0.99, `${dayKey}: ascent did not pitch onto the heading`);
+  // A heading straight down lifts off, pitches back, and must crash, never ghost through the planet.
   const down = simulate({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 12) % 24 } }, []);
-  assert.ok(down.outcome === 'crashed' && down.steps < 18, `${dayKey}: inward launch did not crash`);
+  assert.ok(down.outcome === 'crashed', `${dayKey}: inward launch did not crash`);
+  for (let i = 0; 2 * i < down.path.length; i++) {
+    assert.ok(Math.hypot(down.path[2 * i]!, down.path[2 * i + 1]!) >= level.planet.radius, `${dayKey}: inward launch inside the planet`);
+  }
 
   const ref = simulate(level, reference);
   assert.equal(ref.outcome, 'delivered', `${dayKey}: reference solution failed`);
   assert.ok(finite(ref), `${dayKey}: NaN in reference run`);
   assert.deepEqual(ref, simulate(level, reference), `${dayKey}: simulation not deterministic`);
   assert.notEqual(simulate(level, []).outcome, 'delivered', `${dayKey}: solvable with no parts`);
+  // 0-credit exploit: no planet spin (every 15 degrees) may deliver an empty build.
+  const exploits = EXPLOIT_SPINS.filter((launchSpin) => simulate(level, [], { launchSpin }).outcome === 'delivered');
+  assert.equal(EXPLOIT_SPINS.length, 24);
+  assert.equal(exploits.length, 0, `${dayKey}: ${exploits.length}/24 spins deliver with no parts`);
+  const stationR = Math.hypot(level.station.x, level.station.z);
+  assert.ok(stationR >= 10.5 && stationR <= 13.5, `${dayKey}: station not in high orbit (r ${stationR.toFixed(2)})`);
   assert.ok(finite(previewTrajectory(level, reference)), `${dayKey}: NaN in preview`);
+  // Planet spin: 0 is the unspun level; a spun launch starts on the rotated pad (Three.js +Y rotation).
+  assert.deepEqual(simulate(level, reference, { launchSpin: 0 }), ref, `${dayKey}: launchSpin 0 changed the run`);
+  const theta = normalizeSpin(level.seed);
+  const spun = simulate(level, [], { launchSpin: theta, maxTime: 0 });
+  const c = Math.cos(theta);
+  const s = Math.sin(theta);
+  assert.ok(Math.hypot(spun.path[0]! - (lx * c + lz * s), spun.path[1]! - (-lx * s + lz * c)) < 1e-12, `${dayKey}: spun launch pad`);
   const score = scoreRun(level, reference, ref);
   assert.ok(score.total > 0 && score.underPar, `${dayKey}: bad reference score`);
+
+  // SOI cutoff: a rocket starting outside Earth's SOI feels no planet gravity, flies a straight line, and escapes.
+  const soi = planetSoi(level.planet);
+  const deep = simulate(
+    { ...level, asteroids: [], debris: [], station: { x: 1e6, z: 1e6, radius: 0.9 }, launch: { x: soi + 0.5, z: 0, rot: 6, speed: 10 } },
+    [],
+  );
+  assert.ok(deep.steps > 2 * ASCENT_STEPS, `${dayKey}: SOI run too short`);
+  assert.equal(deep.outcome, 'escaped', `${dayKey}: rocket outside SOI did not escape`);
+  const dx0 = deep.path[2 * ASCENT_STEPS]! - deep.path[2 * ASCENT_STEPS - 2]!;
+  const dz0 = deep.path[2 * ASCENT_STEPS + 1]! - deep.path[2 * ASCENT_STEPS - 1]!;
+  for (let k = ASCENT_STEPS + 1; 2 * k + 1 < deep.path.length; k++) {
+    const dx = deep.path[2 * k]! - deep.path[2 * k - 2]!;
+    const dz = deep.path[2 * k + 1]! - deep.path[2 * k - 1]!;
+    assert.ok(Math.abs(dx - dx0) < 1e-9 && Math.abs(dz - dz0) < 1e-9, `${dayKey}: Earth gravity outside SOI (step ${k})`);
+  }
 
   // A nebula on the free path fires one entry event and slows the rocket.
   const free = simulate(level, []);

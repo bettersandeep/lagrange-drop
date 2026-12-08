@@ -10,10 +10,11 @@ Every day at UTC midnight, a fresh, procedurally generated low-poly 3D solar dio
 
 1. **Inspect Today's Solar Diorama:** Tap **PLAY** on the inline Reddit post to expand into the 3D orbital view. Drag empty space (or right-drag) to orbit/tilt the camera.
 2. **Build Your Orbital Highway:** Pick one of four orbital parts from the bottom dock and tap/click anywhere on the orbital plane to place it:
-   - **Ion Gate (`25 cr`)** - Electromagnetic acceleration ring that boosts the rocket forward along its facing direction.
-   - **Moonlet (`30 cr`)** - Captured micro-moon whose gravity pulls the rocket toward it.
-   - **Solar Sail (`20 cr`)** - Angled gold Kapton reflective sail that cleanly bounces the rocket.
-   - **Pulsar (`35 cr`)** - Miniature neutron star whose radiation pressure pushes the rocket away.
+   - **Ion Gate (`$25M`)** - Electromagnetic acceleration ring that boosts the rocket forward along its facing direction.
+   - **Moonlet (`$30M`)** - Captured micro-moon whose gravity pulls the rocket toward it.
+   - **Solar Sail (`$20M`)** - Origami silver Mylar reflective sail that cleanly bounces the rocket.
+   - **Pulsar (`$35M`)** - Miniature neutron star whose radiation pressure pushes the rocket away.
+   - **Aerobrake (`$15M`)** - Translucent teal nebula cloud that gently aerobrakes fast rockets into orbit.
 
    Asteroids are not just obstacles: each one has its own gravity, scaled by its size.
 3. **Fine-Tune & Preview:** Select any placed part to drag it, rotate it (`-30° / +30°`), or delete it. A live dotted trajectory line previews the opening arc of your flight.

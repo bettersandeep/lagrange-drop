@@ -23,9 +23,10 @@ const TIPS = [
   'Asteroids pull with their own gravity. Skim close to slingshot around them.',
   'Select an Ion Gate or Solar Sail, then drag its amber knob or press Q / E to aim.',
   'Hover floating debris satellites to see which Redditor crashed there.',
-  'You can bounce off Community Debris to bend your path and save credits.',
+  'You can bounce off Community Debris to bend your path and save budget.',
   'Deliver under the Par budget for a Gold medal and a higher leaderboard score.',
   'Moonlets curve trajectories gently. Pair one with a Solar Sail for tight turns.',
+  "Outside Earth's dashed blue gravity ring, your rocket glides straight through deep space.",
   "Pulsars push craft outward. Place one to stay clear of a planet's pull.",
   'Aerobrakes bleed off speed. Put one before the station to slow a fast approach.',
   'Drag empty space to tilt the camera and inspect the 3D orbital plane.',
@@ -61,6 +62,8 @@ interface Props {
   ugc: boolean;
   pan: number;
   onPan: (v: number) => void;
+  /** Multiplies camera distance: < 1 zooms in. */
+  onZoom: (factor: number) => void;
   onTool: (kind: PartKind | null) => void;
   onRotate: (steps: number) => void;
   onAngle: (deg: number) => void;
@@ -144,7 +147,9 @@ function Inspector({ part, onRotate, onAngle, onDelete }: { part: Part; onRotate
   );
 }
 
-function PanRail({ value, onPan }: { value: number; onPan: (v: number) => void }) {
+const ZOOM_STEP = 1.2;
+
+function PanRail({ value, onPan, onZoom }: { value: number; onPan: (v: number) => void; onZoom: (factor: number) => void }) {
   return (
     <div className="pan-rail panel">
       <span className="pan-tag">PAN</span>
@@ -165,6 +170,14 @@ function PanRail({ value, onPan }: { value: number; onPan: (v: number) => void }
       <button className="pan-center" onClick={() => onPan(0)} disabled={value === 0} aria-label="Center camera" title="Center camera">
         <span />
       </button>
+      <span className="zoom-btns">
+        <button className="btn btn-small" onClick={() => onZoom(ZOOM_STEP)} aria-label="Zoom out" title="Zoom out">
+          -
+        </button>
+        <button className="btn btn-small" onClick={() => onZoom(1 / ZOOM_STEP)} aria-label="Zoom in" title="Zoom in">
+          +
+        </button>
+      </span>
     </div>
   );
 }
@@ -204,14 +217,17 @@ export function GameHUD(p: Props) {
       <header className="strip">
         <div className="flight-id">
           <span className="flight-badge">{p.title}</span>
-          <span className={`badge biome-${p.level.biome}`}>{biomeOf(p.level.biome).name}</span>
+          {/* Last word only ("Mossy Meadow" -> "Meadow") so the plate never truncates. */}
+          <span className={`badge biome-${p.level.biome}`} title={biomeOf(p.level.biome).name}>
+            {biomeOf(p.level.biome).name.split(' ').pop()}
+          </span>
         </div>
 
-        <div className="gauge" title={p.level.par > 0 ? `Par ${p.level.par} CR` : undefined}>
+        <div className="gauge" title={p.level.par > 0 ? `Par $${p.level.par}M USD` : undefined}>
           <span className="gauge-readout">
-            <b>{left}</b>
-            <span>/ {p.level.budget} CR</span>
-            {p.level.par > 0 && <em>PAR {p.level.par}</em>}
+            <b>${left}M</b>
+            <span>/ ${p.level.budget}M USD</span>
+            {p.level.par > 0 && <em>PAR ${p.level.par}M</em>}
           </span>
           <div className="gauge-track">
             <div className={`gauge-fill ${p.level.par && cost > p.level.par ? 'over' : ''}`} style={{ width: pct(cost) }} />
@@ -258,7 +274,7 @@ export function GameHUD(p: Props) {
 
         {p.selected && building && <Inspector part={p.selected} onRotate={p.onRotate} onAngle={p.onAngle} onDelete={p.onDelete} />}
 
-        <PanRail value={p.pan} onPan={p.onPan} />
+        <PanRail value={p.pan} onPan={p.onPan} onZoom={p.onZoom} />
 
         <div className="dock panel">
           <div className="parts">
@@ -269,10 +285,10 @@ export function GameHUD(p: Props) {
                 <button
                   key={k}
                   className={`part-btn ${p.tool === k ? 'active' : ''}`}
-                  disabled={!building || tooPricey}
-                  onClick={() => p.onTool(p.tool === k ? null : k)}
+                  disabled={p.phase === 'flying' || tooPricey}
+                  onClick={() => p.onTool(building && p.tool === k ? null : k)}
                   title={`${info.name} (${i + 1}): ${info.tip}`}
-                  aria-label={`${info.name}, ${PART_COSTS[k]} credits`}
+                  aria-label={`${info.name}, $${PART_COSTS[k]}M USD`}
                   aria-pressed={p.tool === k}
                 >
                   <span className="part-key">{i + 1}</span>

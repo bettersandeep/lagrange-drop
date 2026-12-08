@@ -1,4 +1,4 @@
-import { DEBRIS_RADIUS, HZ, LAUNCH_ALTITUDE, ROT_STEPS, dir, partsCost, simulate } from './physics';
+import { DEBRIS_RADIUS, HZ, LAUNCH_ALTITUDE, ROT_STEPS, dir, normalizeSpin, partsCost, sanitizeDebrisPos, simulate } from './physics';
 import { dayNumberOf, int, mulberry32, pick, range, seedOf, type Rng } from './prng';
 import type { BiomeId, Circle, Debris, DebrisVariant, Level, Part, PartKind, Vec2 } from './types';
 
@@ -84,6 +84,30 @@ export const STARTER_DEBRIS_COUNT = 12;
 const DEFAULT_BUDGET = 100;
 const MAX_TIME = 20;
 const MAX_ATTEMPTS = 200;
+/** High-orbit station radius range, well outside any unassisted launch arc. */
+const STATION_R_MIN = 10.5;
+const STATION_R_MAX = 13.5;
+/** The reference build must deliver at zero spin and a hair either side of it. */
+const REFERENCE_SPINS = [0, 0.001, normalizeSpin(-0.001)];
+/** Planet spins checked for a 0-part direct shot: every 15 degrees. */
+export const EXPLOIT_SPINS = Array.from({ length: 24 }, (_, k) => (k * Math.PI) / 12);
+/** An empty build must stay at least this far inside the station's near edge at every checked spin. */
+const UNASSISTED_MARGIN = 1;
+
+/**
+ * True if no planet spin lets an empty build reach the station. The free arc must not deliver at
+ * any of the 24 checked spins, and must stay clear of the station's orbit, which also covers the
+ * spins between them.
+ */
+export function unassistedSafe(level: Level): boolean {
+  const reach = Math.sqrt(dist2(level.station)) - level.station.radius - UNASSISTED_MARGIN;
+  return EXPLOIT_SPINS.every((launchSpin) => {
+    const r = simulate(level, [], { launchSpin });
+    if (r.outcome === 'delivered') return false;
+    for (let i = 0; 2 * i < r.path.length; i++) if (dist2(pathAt(r.path, i)) > reach * reach) return false;
+    return true;
+  });
+}
 
 export interface GeneratedLevel {
   level: Level;
@@ -114,6 +138,8 @@ function pathClearance(path: number[], steps: number, p: Vec2): number {
   return Math.sqrt(best);
 }
 
+/** Squared distance from the planet center. */
+const dist2 = (p: Vec2) => p.x * p.x + p.z * p.z;
 const dist = (a: Vec2, b: Vec2) => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z));
 
 /** Uniform point in an annulus via rejection sampling (no trig, keeps output engine-independent). */
@@ -152,13 +178,15 @@ export function generateLevel(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const planetR = range(rng, ...biome.planetRadius);
     const mu = range(rng, ...biome.mu);
-    // Launch pad on the equator. Heading is prograde (counter-clockwise, +6 steps = tangent),
-    // tilted 30-45 degrees up from the horizon so the rocket clears the surface.
+    // Launch pad on the equator. The rocket lifts off vertically and its gravity turn pitches it
+    // onto a prograde heading (counter-clockwise, +6 steps = tangent) 15-30 degrees above the horizon.
+    // The ascent burn already gains altitude, so burnout speed is 0.68-0.78 of circular speed at the
+    // pad: apoapsis stays near 2x the pad radius, far inside the high-orbit station.
     const theta = int(rng, ROT_STEPS);
     const launchR = planetR + LAUNCH_ALTITUDE;
     const ld = dir(theta);
-    const heading = (theta + 3 + int(rng, 2)) % ROT_STEPS;
-    const speed = Math.sqrt(mu / launchR) * range(rng, 1.05, 1.3);
+    const heading = (theta + 4 + int(rng, 2)) % ROT_STEPS;
+    const speed = Math.sqrt(mu / launchR) * range(rng, 0.68, 0.78);
 
     const level: Level = {
       id: meta.dayKey,
@@ -210,22 +238,28 @@ export function generateLevel(
       }
     }
 
-    // 3. Station where the reference flight is a few seconds later.
-    const ref = simulate(level, reference, { maxTime: 9 });
+    // 3. Station in high orbit, where the reference flight first climbs past a random radius.
+    const ref = simulate(level, reference);
     if (!ref.events.some((e) => e.type === 'ring')) continue;
-    const i2 = i1 + Math.round(range(rng, 1.5, 4) * HZ);
-    if (ref.steps < i2) continue;
+    const stationR = range(rng, STATION_R_MIN, STATION_R_MAX);
+    let i2 = i1 + HZ;
+    while (i2 <= ref.steps && dist2(pathAt(ref.path, i2)) < stationR * stationR) i2++;
+    if (i2 > ref.steps) continue;
     const st = pathAt(ref.path, i2);
-    const stR = Math.sqrt(st.x * st.x + st.z * st.z);
-    if (stR < planetR + 1.5 || stR > biome.bounds - 2 || dist(st, level.launch) < 4) continue;
+    if (dist2(st) > STATION_R_MAX * STATION_R_MAX) continue; // fast step overshot the high-orbit band
     level.station = { ...st, radius: 0.9 };
 
     // 4. Hazards and starter debris, kept clear of the reference path, launch, and station.
-    const scatter = (count: number, radiusOf: () => number, clearance: number): Circle[] => {
+    const scatter = (count: number, radiusOf: () => number, clearance: number, debris = false): Circle[] => {
       const out: Circle[] = [];
       for (let tries = 0; out.length < count && tries < count * 60; tries++) {
         const radius = radiusOf();
         const p = pointInAnnulus(rng, planetR + 1.5, biome.bounds - 1.5);
+        if (debris) {
+          // Only accept points the sanitizer leaves as they are, so starter debris is never pushed.
+          const safe = sanitizeDebrisPos(level, p.x, p.z);
+          if (!safe || safe.x !== p.x || safe.z !== p.z) continue;
+        }
         const pad = radius + clearance;
         if (pathClearance(ref.path, i2, p) < pad) continue;
         if (dist(p, level.launch) < pad + 0.5 || dist(p, level.station) < pad + 0.5) continue;
@@ -235,7 +269,7 @@ export function generateLevel(
       return out;
     };
     level.asteroids = scatter(biome.asteroids, () => range(rng, 0.45, 0.85), 1.0);
-    const sats = scatter(STARTER_DEBRIS_COUNT, () => DEBRIS_RADIUS, 0.8);
+    const sats = scatter(STARTER_DEBRIS_COUNT, () => DEBRIS_RADIUS, 0.8, true);
     if (level.asteroids.length < biome.asteroids || sats.length < STARTER_DEBRIS_COUNT) continue;
     level.debris = sats.map(
       (s, i): Debris => ({ id: `starter-${i}`, x: s.x, z: s.z, user: STARTER_USERS[i]!, ...debrisLivery(STARTER_USERS[i]!) }),
@@ -243,8 +277,8 @@ export function generateLevel(
 
     // 5. Solvability sanity check. Asteroids pull the rocket, so this re-flight (with them in
     // place) is what proves the reference still delivers.
-    if (simulate(level, reference).outcome !== 'delivered') continue;
-    if (simulate(level, []).outcome === 'delivered') continue;
+    if (REFERENCE_SPINS.some((launchSpin) => simulate(level, reference, { launchSpin }).outcome !== 'delivered')) continue;
+    if (!unassistedSafe(level)) continue;
 
     level.par = partsCost(reference);
     return { level, reference, attempts: attempt };

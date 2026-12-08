@@ -3,7 +3,7 @@
 // backed by the shared level generator, physics, and localStorage.
 
 import { generateDailyLevel } from '../shared/levelGen';
-import { partsCost, scoreRun, simulate } from '../shared/physics';
+import { normalizeSpin, partsCost, sanitizeDebrisPos, scoreRun, simulate } from '../shared/physics';
 import { dayKeyOf } from '../shared/prng';
 import type {
   CommentResponse,
@@ -176,7 +176,12 @@ const mock = (() => {
     return u.lastDay === today || u.lastDay === prevDay(today) ? u.streak : 0;
   };
   const board = () => store.get<LeaderboardEntry[]>(`lb:${scope}`, []);
-  const community = () => store.get<CommunityDebris[]>(`debris:${scope}`, []);
+  // Mirrors communityDebris() on the server: legacy wrecks pop out to safe orbit on read.
+  const community = () =>
+    store.get<CommunityDebris[]>(`debris:${scope}`, []).flatMap((d) => {
+      const p = level && sanitizeDebrisPos(level, d.x, d.z);
+      return p ? [{ ...d, ...p }] : [];
+    });
 
   return {
     init(): InitResponse {
@@ -201,8 +206,9 @@ const mock = (() => {
       const lvl = level!;
       // Same best-of-two debris sets as the server.
       let breakdown: ScoreBreakdown | null = null;
+      const launchSpin = normalizeSpin(req.launchSpin ?? 0);
       for (const debris of [lvl.debris, [...lvl.debris, ...community()]]) {
-        const run = simulate({ ...lvl, debris }, req.parts);
+        const run = simulate({ ...lvl, debris }, req.parts, { launchSpin });
         const b = scoreRun(lvl, req.parts, run);
         if (run.outcome === 'delivered' && (!breakdown || b.total > breakdown.total)) breakdown = b;
       }

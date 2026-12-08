@@ -4,7 +4,16 @@ import { Hono, type Context as HonoContext } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { BIOMES, biomeOf, debrisLivery, generateDailyLevel } from '../shared/levelGen';
-import { MAX_SPEED, ROT_STEPS, partsCost, scoreRun, simulate, snapLaunch } from '../shared/physics';
+import {
+  MAX_SPEED,
+  ROT_STEPS,
+  normalizeSpin,
+  partsCost,
+  sanitizeDebrisPos,
+  scoreRun,
+  simulate,
+  snapLaunch,
+} from '../shared/physics';
 import { dayKeyOf } from '../shared/prng';
 import {
   PART_COSTS,
@@ -178,9 +187,14 @@ async function topScores(scope: string): Promise<LeaderboardEntry[]> {
   return rows.map(({ member, score }) => ({ username: member, score }));
 }
 
-async function communityDebris(scope: string): Promise<CommunityDebris[]> {
-  const rows = await redis.zRange(debrisKey(scope), 0, DEBRIS_KEEP - 1, { by: 'rank', reverse: true });
-  return rows.map(({ member }) => JSON.parse(member) as CommunityDebris);
+/** Stored debris, moved to safe orbit on read so legacy wrecks inside the planet or hazards pop out. */
+async function communityDebris(scope: Scope): Promise<CommunityDebris[]> {
+  const rows = await redis.zRange(debrisKey(scope.key), 0, DEBRIS_KEEP - 1, { by: 'rank', reverse: true });
+  return rows.flatMap(({ member }) => {
+    const d = JSON.parse(member) as CommunityDebris;
+    const p = sanitizeDebrisPos(scope.level, d.x, d.z);
+    return p ? [{ ...d, ...p }] : [];
+  });
 }
 
 /** Increments a per-day counter and returns the new value. */
@@ -244,7 +258,7 @@ app.get('/api/init', async (c) => {
   const username = context.username ?? null;
   const [leaderboard, debris, stats, user] = await Promise.all([
     topScores(scope.key),
-    communityDebris(scope.key),
+    communityDebris(scope),
     redis.hGet(statsKey(scope.key), 'deliveries'),
     username ? redis.hGetAll(userKey(username)) : Promise.resolve<Record<string, string>>({}),
   ]);
@@ -275,15 +289,16 @@ app.post('/api/score', async (c) => {
   const cost = partsCost(parts);
   if (body.budgetUsed !== cost) fail(400, 'budgetUsed does not match parts');
   if (cost > level.budget) fail(400, 'Build is over budget');
+  const launchSpin = body.launchSpin === undefined ? 0 : normalizeSpin(num(body.launchSpin, -1e6, 1e6, 'launchSpin'));
 
   // The server re-flies the build and its score is authoritative. Community debris can change
   // between the client's flight and this request, so accept the best of with/without it.
   // ponytail: two candidate debris sets; send the client's debris snapshot ids if this proves too loose.
-  const community = await communityDebris(scope.key);
+  const community = await communityDebris(scope);
   let breakdown: ScoreBreakdown | null = null;
   let time = 0;
   for (const debris of [level.debris, [...level.debris, ...community]]) {
-    const run = simulate({ ...level, debris }, parts);
+    const run = simulate({ ...level, debris }, parts, { launchSpin });
     if (run.outcome !== 'delivered') continue;
     const b = scoreRun(level, parts, run);
     if (!breakdown || b.total > breakdown.total) {
@@ -353,8 +368,9 @@ app.post('/api/debris', async (c) => {
   const username = requireUser();
   const body = await readJson(c);
   const scope = await currentScope();
-  // Escaped rockets stop just past the boundary.
-  const p = point(body, scope.level.bounds + 1, 'debris');
+  // Escaped rockets stop just past the boundary; crashes can end inside the planet or a hazard.
+  const raw = point(body, scope.level.bounds + 1, 'debris');
+  const p = sanitizeDebrisPos(scope.level, raw.x, raw.z) ?? fail(422, 'No safe orbit for this debris');
 
   if ((await bumpDailyCounter(`debriscap:${scope.key}:${username}`)) > DEBRIS_PER_USER_PER_DAY) {
     return fail(429, `Max ${DEBRIS_PER_USER_PER_DAY} debris per day`);
@@ -433,7 +449,7 @@ app.post('/api/comment', async (c) => {
     '',
     '| Score | Rank | Budget | Flight | Streak |',
     '|:-:|:-:|:-:|:-:|:-:|',
-    `| **${run.score}** | #${zRank === undefined ? '?' : card - zRank} of ${card} | ${run.cost}/${level.budget} cr${medal} | ${run.time.toFixed(1)}s | ${liveStreak(user)}d |`,
+    `| **${run.score}** | #${zRank === undefined ? '?' : card - zRank} of ${card} | $${run.cost}M/$${level.budget}M USD${medal} | ${run.time.toFixed(1)}s | ${liveStreak(user)}d |`,
     '',
     `Parts: ${partsLine || 'none'}`,
     '',

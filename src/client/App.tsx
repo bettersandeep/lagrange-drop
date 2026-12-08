@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { partsCost, scoreRun } from '../shared/physics';
+import { partsCost, sanitizeDebrisPos, scoreRun } from '../shared/physics';
 import type {
   CommunityDebris,
   InitResponse,
@@ -151,6 +151,8 @@ export function App() {
   const scene = () => sceneRef.current!;
 
   const pickTool = (k: PartKind | null) => {
+    // After a crash, escape, or timeout, picking a part goes straight back to building.
+    if (k && phase === 'ended' && !win) reset();
     setTool(k);
     scene().setActiveTool(k);
   };
@@ -191,10 +193,12 @@ export function App() {
   };
 
   const dropDebris = (r: SimResult) => {
-    // A wreck on the planet surface is not a satellite. Anonymous viewers cannot post.
-    if (!init?.username || Math.hypot(r.end.x, r.end.z) <= init.level.planet.radius) return;
+    // Anonymous viewers cannot post. Wrecks inside the planet or a hazard are ejected to safe orbit.
+    if (!init?.username) return;
+    const p = sanitizeDebrisPos(init.level, r.end.x, r.end.z);
+    if (!p) return;
     api
-      .postDebris(r.end)
+      .postDebris(p)
       .then((d) => {
         setCommunity((c) => addUnique(c, d));
         setStatus((s) => s && `${s} Your wreck is now community debris.`);
@@ -217,6 +221,7 @@ export function App() {
         budgetUsed: cost,
         timeSec: r.time,
         delivered: true,
+        launchSpin: scene().getLaunchSpin(),
       })
       .then((res) => {
         setWin((w) => w && { ...w, response: res });
@@ -343,6 +348,7 @@ export function App() {
           ugc={inUgc}
           pan={pan}
           onPan={panTo}
+          onZoom={(f) => scene().zoomBy(f)}
           onTool={pickTool}
           onRotate={(steps) => scene().rotateSelected(steps)}
           onAngle={(deg) => scene().setSelectedAngle((deg * Math.PI) / 180)}

@@ -418,16 +418,13 @@ svg {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
   padding: 0 10px 0 4px;
 }
 /* Riveted plate. */
 .flight-badge {
   position: relative;
   padding: 4px 9px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
   white-space: nowrap;
   border-radius: 2px;
   background:
@@ -444,8 +441,7 @@ svg {
   color: var(--ink);
 }
 .flight-id .badge {
-  min-width: 0;
-  overflow: hidden;
+  flex: none;
 }
 
 .gauge {
@@ -750,7 +746,7 @@ svg {
   box-shadow: var(--bevel);
 }
 
-/* Horizontal camera pan rail (narrow screens only). */
+/* Horizontal camera pan rail + zoom buttons (screens <= 1024px only). */
 .pan-rail {
   display: none;
   width: 100%;
@@ -792,6 +788,17 @@ svg {
 .pan-center:disabled span {
   border-color: var(--faint);
 }
+.zoom-btns {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.zoom-btns .btn {
+  width: 28px;
+  padding: 4px 0;
+  font-family: var(--mono);
+  font-weight: 700;
+}
 
 /* Part dock */
 .dock {
@@ -823,7 +830,7 @@ svg {
   border-radius: var(--r-sm);
   border: 1px solid var(--seam);
   background: var(--bay-hi);
-  color: var(--stone);
+  color: #ded8cc;
   box-shadow: var(--lip), var(--bevel);
   transition: color 0.1s, background 0.1s, border-color 0.1s;
 }
@@ -835,8 +842,10 @@ svg {
   transform: translateY(1px);
   box-shadow: var(--bevel-press);
 }
+/* Too pricey or mid-flight: still readable, just clearly unavailable. */
 .part-btn:disabled {
   box-shadow: none;
+  opacity: 0.55;
 }
 .part-btn.active {
   color: var(--brass);
@@ -851,12 +860,12 @@ svg {
   left: 5px;
   font-family: var(--mono);
   font-size: 9px;
-  color: var(--faint);
+  color: #a8a092;
 }
 .part-name {
   font-size: 11px;
   font-weight: 600;
-  color: var(--ink);
+  color: #ded8cc;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -866,14 +875,20 @@ svg {
   font-family: var(--mono);
   font-size: 10px;
   line-height: 12px;
-  color: var(--stone);
+  color: #a8a092;
   font-variant-numeric: tabular-nums;
 }
+.part-cost::before {
+  content: '$';
+  margin-right: 0.5px;
+  font-size: 9px;
+  color: inherit;
+}
 .part-cost::after {
-  content: 'cr';
-  margin-left: 1px;
+  content: 'M';
+  margin-left: 0.5px;
   font-size: 8px;
-  color: var(--faint);
+  color: #a8a092;
 }
 .part-btn.active .part-cost {
   color: var(--brass);
@@ -1214,6 +1229,13 @@ svg {
 
 /* ---------- responsive ---------- */
 
+/* Phones and Reddit's ~750px desktop modal start zoomed in, so they need pan + zoom. */
+@media (max-width: 1024px) {
+  .pan-rail {
+    display: flex;
+  }
+}
+
 @media (max-width: 720px) {
   /* Strip folds to two rows: identity + rail, then a full-width gauge. */
   .strip {
@@ -1225,9 +1247,6 @@ svg {
   .flight-id {
     justify-self: start;
     max-width: 100%;
-  }
-  .pan-rail {
-    display: flex;
   }
   .ugc {
     top: calc(var(--gap) + var(--safe-t) + 2 * var(--strip-h) + 14px);

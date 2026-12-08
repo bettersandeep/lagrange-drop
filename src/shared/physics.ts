@@ -34,10 +34,18 @@ export const LAUNCH_ALTITUDE = 0.45;
 export const LAUNCH_PAD_RADIUS = 0.35;
 /** Steps after lift-off during which an outward-moving rocket ignores the planet collider. */
 export const LAUNCH_GRACE_STEPS = 18;
+/** Gravity turn: steps of the ascent burn that pitches the rocket from vertical lift-off onto its launch heading. */
+export const ASCENT_STEPS = 54;
+/** Vertical lift-off speed at step 0, as a fraction of launch.speed. */
+export const LIFTOFF_FRACTION = 0.45;
 /** Asteroid `mu` = radius^2 * scale (mass grows with the rock's size). */
 export const ASTEROID_GRAVITY_SCALE = 10;
 /** Plummer softening (squared): keeps the pull finite and smooth on grazing passes. */
 export const ASTEROID_SOFTENING2 = 0.04;
+
+/** Earth's sphere of influence: planet gravity fades out over the last 18% and is zero beyond. */
+export const planetSoi = (planet: Level['planet']) => planet.radius * 2.8;
+const SOI_FADE_START = 0.82;
 
 export const asteroidMu = (a: Circle) => a.radius * a.radius * ASTEROID_GRAVITY_SCALE;
 
@@ -79,16 +87,113 @@ export function snapLaunch(level: Level): Level['launch'] {
   return r ? { ...level.launch, x: x * k, z: z * k } : { ...level.launch, x: k, z: 0 };
 }
 
+/**
+ * Moves a debris point to a safe orbital spot: outside the planet (mesh, props, atmosphere, clouds,
+ * and launch gantry), every asteroid, and the station, and inside the bounds. Returns null if no
+ * safe spot is found (for example, a tiny arena packed with hazards).
+ */
+export function sanitizeDebrisPos(level: Level, x: number, z: number): Vec2 | null {
+  const clearance = level.planet.radius * 1.45 + 0.9; // MIN_PLANET_CLEARANCE
+  const maxR = level.bounds - 1.2;
+  if (!Number.isFinite(x) || !Number.isFinite(z) || maxR < clearance + 0.35) return null;
+  // `to` sits a little past `min`, so a pushed point does not fail the next check by rounding.
+  const keepOut = [
+    { x: 0, z: 0, min: clearance, to: clearance + 0.35 },
+    ...level.asteroids.map((a) => ({ x: a.x, z: a.z, min: a.radius + 1.15, to: a.radius + 1.2 })),
+    { x: level.station.x, z: level.station.z, min: level.station.radius + 1.35, to: level.station.radius + 1.4 },
+  ];
+  for (let pass = 0; pass < 6; pass++) {
+    let moved = false;
+    for (const c of keepOut) {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d >= c.min) continue;
+      const [ux, uz] = d < 1e-9 ? [1, 0] : [dx / d, dz / d];
+      // Near the edge, exit on the far side of the obstacle instead of fighting the bounds clamp.
+      const fx = c.x + ux * c.to;
+      const fz = c.z + uz * c.to;
+      const k = fx * fx + fz * fz > maxR * maxR ? -c.to : c.to;
+      x = c.x + ux * k;
+      z = c.z + uz * k;
+      moved = true;
+    }
+    const r = Math.sqrt(x * x + z * z);
+    if (r > maxR) {
+      x *= maxR / r;
+      z *= maxR / r;
+      moved = true;
+    }
+    if (!moved) return { x, z };
+  }
+  return null;
+}
+
+const TAU = 2 * Math.PI;
+const HALF_PI = Math.PI / 2;
+
+/** Wraps a planet spin into [0, 2*PI) and quantizes it to 1 mrad, so client and server fly the same value. */
+export function normalizeSpin(theta: number): number {
+  const q = Math.round((((theta % TAU) + TAU) % TAU) * 1000) / 1000;
+  return q < TAU ? q : 0;
+}
+
+/**
+ * [sin, cos] from plain IEEE arithmetic (quadrant reduction + Taylor series to x^17), so results are
+ * bit-identical across JS engines, unlike Math.sin/cos. Error < 1e-16 on the reduced range.
+ */
+function sincos(theta: number): [number, number] {
+  const k = Math.round(theta / HALF_PI);
+  const r = theta - k * HALF_PI;
+  const r2 = r * r;
+  let s = r;
+  let c = 1;
+  let ts = r;
+  let tc = 1;
+  for (let n = 1; n <= 8; n++) {
+    ts = (-ts * r2) / ((2 * n) * (2 * n + 1));
+    tc = (-tc * r2) / ((2 * n - 1) * (2 * n));
+    s += ts;
+    c += tc;
+  }
+  switch (((k % 4) + 4) % 4) {
+    case 0:
+      return [s, c];
+    case 1:
+      return [c, -s];
+    case 2:
+      return [-s, -c];
+    default:
+      return [-c, s];
+  }
+}
+
+/**
+ * Rotates `p` around the planet by `theta`, exactly like Three.js `rotation.y = theta`:
+ * (x, z) -> (x cos + z sin, -x sin + z cos), i.e. +X turns toward -Z (counter-clockwise seen from +Y).
+ */
+export function spinXZ(p: Vec2, theta: number): Vec2 {
+  if (!theta) return { x: p.x, z: p.z };
+  const [s, c] = sincos(theta);
+  return { x: p.x * c + p.z * s, z: -p.x * s + p.z * c };
+}
+
 export interface SimOptions {
   maxTime?: number;
   sampleEvery?: number;
+  /** Planet rotation at lift-off (radians around +Y, see `spinXZ`). Turns the launch pad and heading. Default 0. */
+  launchSpin?: number;
 }
 
 export function simulate(level: Level, parts: readonly Part[], opts: SimOptions = {}): SimResult {
   const maxSteps = Math.round((opts.maxTime ?? level.maxTime) * HZ);
   const every = opts.sampleEvery ?? 1;
+  const spin = opts.launchSpin ?? 0;
   const { mu, radius: planetR } = level.planet;
-  const { station, asteroids, debris, bounds, launch } = level;
+  const { station, asteroids, debris, bounds } = level;
+  const launch = spinXZ(level.launch, spin);
+  const soi = planetSoi(level.planet);
+  const soiFade = SOI_FADE_START * soi;
   const wells = asteroids.map((a) => ({ x: a.x, z: a.z, mu: asteroidMu(a) }));
   const fields = parts.filter((p) => p.kind === 'buoy' || p.kind === 'repulsor');
   const gates = parts
@@ -96,11 +201,18 @@ export function simulate(level: Level, parts: readonly Part[], opts: SimOptions 
     .map((p) => ({ p, d: dir(p.rot), last: -Infinity }));
   const nebulae = parts.filter((p) => p.kind === 'nebula').map((p) => ({ p, inside: false }));
 
-  const ld = dir(level.launch.rot);
-  let x = level.launch.x;
-  let z = level.launch.z;
-  let vx = ld.x * level.launch.speed;
-  let vz = ld.z * level.launch.speed;
+  // Gravity turn: lift off straight up (radially), then an eased burn pitches the velocity over
+  // onto the launch heading at full speed by ASCENT_STEPS. The engine holds against planet gravity.
+  const ld = spinXZ(dir(level.launch.rot), spin);
+  const speed = level.launch.speed;
+  const lift = (speed * LIFTOFF_FRACTION) / (Math.sqrt(launch.x * launch.x + launch.z * launch.z) || 1);
+  let x = launch.x;
+  let z = launch.z;
+  let vx = launch.x * lift;
+  let vz = launch.z * lift;
+  const burnX = ld.x * speed - vx;
+  const burnZ = ld.z * speed - vz;
+  const ease = (t: number) => t * t * (3 - 2 * t);
 
   const path = [x, z];
   const events: SimEvent[] = [];
@@ -116,10 +228,19 @@ export function simulate(level: Level, parts: readonly Part[], opts: SimOptions 
     step++;
 
     // Forces: planet gravity, softened asteroid gravity, and clamped, fading buoy/repulsor fields.
+    const ascent = step <= ASCENT_STEPS;
     const r2 = x * x + z * z;
-    const g = mu / (r2 * Math.sqrt(r2));
+    const rr = Math.sqrt(r2);
+    // SOI cutoff: full gravity inside soiFade, smoothstep taper to zero at soi, none beyond.
+    const soiK = rr >= soi ? 0 : rr <= soiFade ? 1 : ease((soi - rr) / (soi - soiFade));
+    const g = ascent || !soiK ? 0 : (soiK * mu) / (r2 * rr);
     let ax = -x * g;
     let az = -z * g;
+    if (ascent) {
+      const w = ease(step / ASCENT_STEPS) - ease((step - 1) / ASCENT_STEPS);
+      vx += burnX * w;
+      vz += burnZ * w;
+    }
     for (const w of wells) {
       const dx = w.x - x;
       const dz = w.z - z;
@@ -233,8 +354,8 @@ export function simulate(level: Level, parts: readonly Part[], opts: SimOptions 
 }
 
 /** Short dotted-line preview shown while building. */
-export const previewTrajectory = (level: Level, parts: readonly Part[]) =>
-  simulate(level, parts, { maxTime: PREVIEW_SECONDS, sampleEvery: 3 });
+export const previewTrajectory = (level: Level, parts: readonly Part[], launchSpin = 0) =>
+  simulate(level, parts, { maxTime: PREVIEW_SECONDS, sampleEvery: 3, launchSpin });
 
 export function scoreRun(level: Level, parts: readonly Part[], result: SimResult): ScoreBreakdown {
   const cost = partsCost(parts);

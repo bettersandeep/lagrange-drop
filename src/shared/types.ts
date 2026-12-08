@@ -117,6 +117,8 @@ export interface ScoreRequest {
   budgetUsed: number;
   timeSec: number;
   delivered: boolean;
+  /** Planet rotation at lift-off in [0, 2*PI), quantized by `normalizeSpin`. Default 0. */
+  launchSpin?: number;
 }
 
 export interface ScoreResponse {

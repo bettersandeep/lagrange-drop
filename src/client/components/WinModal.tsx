@@ -66,11 +66,11 @@ export function WinModal(p: Props) {
           <div className={`stat medal ${medal.cls}`}>
             <b>{medal.name}</b>
             <span>
-              {p.cost} / par {p.level.par} cr
+              ${p.cost}M / par ${p.level.par}M USD
             </span>
           </div>
           <div className="stat">
-            <b>{p.level.budget - p.cost} cr</b>
+            <b>${p.level.budget - p.cost}M USD</b>
             <span>budget saved</span>
           </div>
           <div className="stat">
