@@ -120,6 +120,17 @@ function parseLevel(v: unknown, dayKey: string): Level {
     bounds,
     maxTime: num(o.maxTime, 5, 30, 'level.maxTime'),
   };
+  if (o.bannedParts !== undefined) {
+    const raw = arr(o.bannedParts, Object.keys(PART_COSTS).length - 1, 'level.bannedParts');
+    const seen = new Set<PartKind>();
+    for (let i = 0; i < raw.length; i++) {
+      const k = raw[i] as PartKind;
+      if (!Object.hasOwn(PART_COSTS, k)) fail(400, `level.bannedParts[${i}] is invalid`);
+      seen.add(k);
+    }
+    if (seen.size >= Object.keys(PART_COSTS).length) fail(400, 'At least one part must be allowed');
+    if (seen.size > 0) level.bannedParts = [...seen];
+  }
   // Rockets always lift off from the planet surface.
   level.launch = snapLaunch(level);
   return level;

@@ -115,13 +115,25 @@ const IssStationArt = ({ x, y, scale = 1 }: { x: number; y: number; scale?: numb
   </g>
 );
 
-/** Octagonal titanium Ion Gate with cyan plasma rails. */
+/** 3D-perspective octagonal titanium Ion Accelerator Gate with twin glowing cyan rings & plasma core. */
 const IonGateArt = ({ x, y, deg = 0, scale = 1 }: { x: number; y: number; deg?: number; scale?: number }) => (
   <g transform={`translate(${x} ${y}) rotate(${deg}) scale(${scale})`}>
-    <polygon points="-6,-13 6,-13 10,-8 10,8 6,13 -6,13 -10,8 -10,-8" fill="#1b1f27" stroke="#64748b" strokeWidth={1.5} />
-    <line x1={-4.5} y1={-9.5} x2={-4.5} y2={9.5} stroke={CYAN} strokeWidth={2} strokeLinecap="round" />
-    <line x1={4.5} y1={-9.5} x2={4.5} y2={9.5} stroke={CYAN} strokeWidth={2} strokeLinecap="round" />
-    <path d="M-2 -4.5 L3.5 0 L-2 4.5" stroke="#d9fbff" strokeWidth={1.7} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    {/* Glowing cyan plasma tunnel core */}
+    <ellipse cx={0} cy={0} rx={7} ry={13} fill={CYAN} opacity="0.16" />
+    {/* Rear titanium & cyan accelerator ring */}
+    <ellipse cx={-5.5} cy={0} rx={5.5} ry={13.5} fill="none" stroke="#475569" strokeWidth={2.6} />
+    <ellipse cx={-5.5} cy={0} rx={4.5} ry={11.5} fill="none" stroke={CYAN} strokeWidth={1.6} opacity="0.85" />
+    {/* Connecting top & bottom structural truss rails */}
+    <line x1={-5.5} y1={-13.5} x2={5.5} y2={-13.5} stroke="#64748b" strokeWidth={2} strokeLinecap="round" />
+    <line x1={-5.5} y1={13.5} x2={5.5} y2={13.5} stroke="#64748b" strokeWidth={2} strokeLinecap="round" />
+    <line x1={-2} y1={-12} x2={2} y2={-12} stroke="#94a3b8" strokeWidth={1} />
+    <line x1={-2} y1={12} x2={2} y2={12} stroke="#94a3b8" strokeWidth={1} />
+    {/* Front titanium & cyan accelerator ring */}
+    <ellipse cx={5.5} cy={0} rx={5.5} ry={13.5} fill="none" stroke="#64748b" strokeWidth={2.8} />
+    <ellipse cx={5.5} cy={0} rx={4.5} ry={11.5} fill="none" stroke={CYAN} strokeWidth={1.8} />
+    {/* Twin forward ion thrust chevrons */}
+    <path d="M-2 -4 L2 0 L-2 4" stroke="#cffafe" strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.7" />
+    <path d="M3 -4.5 L7.5 0 L3 4.5" stroke="#ffffff" strokeWidth={1.7} fill="none" strokeLinecap="round" strokeLinejoin="round" />
   </g>
 );
 
@@ -182,13 +194,13 @@ const STEPS: { title: string; body: string; art: ReactNode }[] = [
     art: (
       <>
         <SpaceBg id="s3" />
-        <text x={18} y={24} fill={DIM} fontSize={9} fontWeight={600} fontFamily={FONT} letterSpacing="0.08em">
+        <text x={18} y={34} fill={DIM} fontSize={9} fontWeight={600} fontFamily={FONT} letterSpacing="0.08em">
           $45M / $100M USD
         </text>
-        <rect x={18} y={31} width={116} height={8} rx={1.5} fill="#1c1a17" stroke="rgba(237,232,221,0.16)" strokeWidth={1} />
-        <rect x={19} y={32} width={52} height={6} rx={1} fill={TEAL} />
-        <rect x={82} y={27} width={2} height={16} fill={BRASS} />
-        <text x={83} y={54} textAnchor="middle" fill={BRASS} fontSize={9} fontWeight={700} fontFamily={FONT}>
+        <rect x={18} y={41} width={116} height={8} rx={1.5} fill="#1c1a17" stroke="rgba(237,232,221,0.16)" strokeWidth={1} />
+        <rect x={19} y={42} width={52} height={6} rx={1} fill={TEAL} />
+        <rect x={82} y={37} width={2} height={16} fill={BRASS} />
+        <text x={83} y={64} textAnchor="middle" fill={BRASS} fontSize={9} fontWeight={700} fontFamily={FONT}>
           PAR $55M
         </text>
         <path d="M108 112 L170 72 L218 52" stroke={CYAN} strokeWidth={1.5} strokeDasharray="3 4" fill="none" opacity="0.85" />

@@ -1,10 +1,17 @@
 import { useState } from 'react';
 import { BIOMES, biomeOf, generateLevel } from '../../shared/levelGen';
-import type { Level, UgcPublishResponse, Vec2 } from '../../shared/types';
+import type { Level, PartKind, UgcPublishResponse, Vec2 } from '../../shared/types';
 import { Icon, UI_GLYPH } from './icons';
 
 const MAX_ASTEROIDS = 12;
 const TITLE_MAX = 60;
+const PART_CHIPS: { kind: PartKind; label: string }[] = [
+  { kind: 'ring', label: 'Ion Gate' },
+  { kind: 'buoy', label: 'Moonlet' },
+  { kind: 'sail', label: 'Sail' },
+  { kind: 'repulsor', label: 'Pulsar' },
+  { kind: 'nebula', label: 'Brake' },
+];
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -93,7 +100,7 @@ export function UgcEditor({ level, verified, onLevel, onPublish, onOpen, onExit 
       {open && (
         <div className="ugc-body">
           <p className="muted small">
-            Drag the moon, station and asteroids. Place parts and launch to prove it is solvable.
+            Drag the launch pad, station and asteroids. Place parts and launch to prove it is solvable.
           </p>
 
           <div className="chips">
@@ -141,6 +148,34 @@ export function UgcEditor({ level, verified, onLevel, onPublish, onOpen, onExit 
             >
               +15
             </button>
+          </div>
+
+          <div className="ugc-row">
+            <span>Allowed parts</span>
+          </div>
+          <div className="chips">
+            {PART_CHIPS.map(({ kind, label }) => {
+              const banned = level.bannedParts ?? [];
+              const off = banned.includes(kind);
+              const toggle = () => {
+                if (off) {
+                  const next = banned.filter((k) => k !== kind);
+                  edit({ ...level, bannedParts: next.length ? next : undefined });
+                } else if (banned.length < PART_CHIPS.length - 1) {
+                  edit({ ...level, bannedParts: [...banned, kind] });
+                }
+              };
+              return (
+                <button
+                  key={kind}
+                  className={`chip ${!off ? 'active' : ''}`}
+                  onClick={toggle}
+                  title={off ? `${label} blocked (tap to allow)` : `${label} allowed (tap to block)`}
+                >
+                  {off ? `${label} OFF` : label}
+                </button>
+              );
+            })}
           </div>
 
           <button className="btn btn-wide" onClick={randomize}>
