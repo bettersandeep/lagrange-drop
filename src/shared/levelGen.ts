@@ -1,6 +1,6 @@
 import { DEBRIS_RADIUS, HZ, LAUNCH_ALTITUDE, ROT_STEPS, dir, normalizeSpin, partsCost, sanitizeDebrisPos, simulate } from './physics';
 import { dayNumberOf, int, mulberry32, pick, range, seedOf, type Rng } from './prng';
-import type { BiomeId, Circle, Debris, DebrisVariant, Level, Part, PartKind, Vec2 } from './types';
+import type { BiomeId, Circle, Debris, DebrisVariant, Level, LevelTheme, Part, PartKind, Vec2 } from './types';
 
 export interface Biome {
   id: BiomeId;
@@ -9,7 +9,6 @@ export interface Biome {
   colors: { planet: number; accent: number; ocean: number; clouds: number; atmosphere: number; sky: number };
   planetRadius: [number, number];
   mu: [number, number];
-  asteroids: number;
   bounds: number;
 }
 
@@ -20,7 +19,6 @@ export const BIOMES: readonly Biome[] = [
     colors: { planet: 0x7cc47f, accent: 0xf6e7a1, ocean: 0x3f7fbf, clouds: 0xffffff, atmosphere: 0xb8f2c8, sky: 0x1b2440 },
     planetRadius: [2.6, 3.2],
     mu: [260, 320],
-    asteroids: 3,
     bounds: 22,
   },
   {
@@ -29,7 +27,6 @@ export const BIOMES: readonly Biome[] = [
     colors: { planet: 0xbfe3f5, accent: 0x7fb6e0, ocean: 0x4a78b0, clouds: 0xf4fbff, atmosphere: 0xd6f0ff, sky: 0x17213a },
     planetRadius: [2.4, 3.0],
     mu: [220, 280],
-    asteroids: 4,
     bounds: 21,
   },
   {
@@ -38,7 +35,6 @@ export const BIOMES: readonly Biome[] = [
     colors: { planet: 0x4fb3bf, accent: 0xff8e7a, ocean: 0x1f6f99, clouds: 0xfff3ea, atmosphere: 0x9fe7ef, sky: 0x13253a },
     planetRadius: [2.8, 3.4],
     mu: [280, 340],
-    asteroids: 4,
     bounds: 23,
   },
   {
@@ -47,7 +43,6 @@ export const BIOMES: readonly Biome[] = [
     colors: { planet: 0xe07a4f, accent: 0xffc46b, ocean: 0x5a2630, clouds: 0xffe2c4, atmosphere: 0xffb38a, sky: 0x2a1a2e },
     planetRadius: [3.0, 3.6],
     mu: [320, 380],
-    asteroids: 5,
     bounds: 22,
   },
   {
@@ -56,15 +51,78 @@ export const BIOMES: readonly Biome[] = [
     colors: { planet: 0xf2a7c9, accent: 0xa8e6cf, ocean: 0xa77ad6, clouds: 0xfff0f7, atmosphere: 0xffd1e8, sky: 0x24193a },
     planetRadius: [2.5, 3.1],
     mu: [240, 300],
-    asteroids: 3,
     bounds: 21,
   },
 ];
 
-const STARTER_USERS = [
-  'CozyComet', 'NebulaNana', 'OrbitOtter', 'RocketRaccoon42', 'SnooPilot', 'TeaOnTitan',
-  'MoonMuffin', 'PlanetPotter', 'AstroAcorn', 'GalaxyGnome', 'StardustSloth', 'CraterCrab',
-] as const;
+/** Synthetic probe callsigns for seeded wrecks, so they never pass for real Redditors. */
+const PROBE_NAMES = Array.from({ length: 12 }, (_, i) => `Probe-${String(i + 1).padStart(2, '0')}`);
+
+export interface DayPlan {
+  theme: LevelTheme;
+  budget: number;
+  /** Inclusive asteroid count range. */
+  asteroids: [number, number];
+  bannedParts: PartKind[];
+  /** Reference builds in placement order; each attempt picks one. */
+  builds: PartKind[][];
+}
+
+/** Weekly difficulty curve, indexed by UTC day of week (0 = Sun .. 6 = Sat). */
+export const WEEK: readonly DayPlan[] = [
+  {
+    theme: { id: 'tight-budget', label: 'Tight Budget', note: 'Four rocks and a thin wallet. Every dollar counts.', difficulty: 'Deep Space' },
+    budget: 70,
+    asteroids: [4, 4],
+    bannedParts: [],
+    builds: [['ring', 'sail'], ['ring', 'nebula'], ['ring', 'buoy']],
+  },
+  {
+    theme: { id: 'open-orbit', label: 'Open Orbit', note: 'All hardware online. One clean part can do it.', difficulty: 'Cadet' },
+    budget: 100,
+    asteroids: [1, 2],
+    bannedParts: [],
+    builds: [['ring']],
+  },
+  {
+    theme: { id: 'solar-corridor', label: 'Solar Corridor', note: 'Pulsars offline. Ride the gates and the sails.', difficulty: 'Cadet' },
+    budget: 95,
+    asteroids: [2, 2],
+    bannedParts: ['repulsor'],
+    builds: [['ring'], ['ring', 'sail']],
+  },
+  {
+    theme: { id: 'gravity-slingshot', label: 'Gravity Slingshot', note: 'Ion Gates offline. Bend your orbit with gravity and sails.', difficulty: 'Director' },
+    budget: 85,
+    asteroids: [3, 3],
+    bannedParts: ['ring'],
+    builds: [['buoy', 'sail'], ['sail', 'buoy'], ['repulsor', 'buoy']],
+  },
+  {
+    theme: { id: 'asteroid-gauntlet', label: 'Asteroid Gauntlet', note: 'Heavy rocks pull hard. Thread the gauntlet.', difficulty: 'Director' },
+    budget: 85,
+    asteroids: [3, 4],
+    bannedParts: [],
+    builds: [['ring'], ['ring', 'sail'], ['ring', 'nebula']],
+  },
+  {
+    theme: { id: 'high-energy-capture', label: 'High-Energy Capture', note: 'Moonlets offline. Boost hard, then brake or push into the dock.', difficulty: 'Anomaly' },
+    budget: 80,
+    asteroids: [3, 3],
+    bannedParts: ['buoy'],
+    builds: [['ring', 'nebula'], ['ring', 'repulsor']],
+  },
+  {
+    theme: { id: 'sail-and-pulsar', label: 'Sail & Pulsar', note: 'Ion Gates offline. Sails and pulsars only.', difficulty: 'Anomaly' },
+    budget: 80,
+    asteroids: [3, 3],
+    bannedParts: ['ring'],
+    builds: [['repulsor'], ['sail'], ['repulsor', 'sail']],
+  },
+];
+
+/** UTC day of week for a `YYYY-MM-DD` key. */
+export const weekdayOf = (dayKey: string) => new Date(dayKey).getUTCDay();
 
 /** Aerospace livery colors for debris accents. */
 export const DEBRIS_LIVERIES = [
@@ -81,9 +139,8 @@ export function debrisLivery(user: string): { variant: DebrisVariant; accent: st
 }
 
 export const STARTER_DEBRIS_COUNT = 12;
-const DEFAULT_BUDGET = 100;
 const MAX_TIME = 20;
-const MAX_ATTEMPTS = 200;
+const MAX_ATTEMPTS = 400;
 /** High-orbit station radius range, well outside any unassisted launch arc. */
 const STATION_R_MIN = 10.5;
 const STATION_R_MAX = 13.5;
@@ -122,7 +179,11 @@ export const biomeOf = (id: BiomeId) => BIOMES.find((b) => b.id === id)!;
 export function generateDailyLevel(dayKey: string): GeneratedLevel {
   const dayNumber = dayNumberOf(dayKey);
   const biome = BIOMES[(((dayNumber - 1) % BIOMES.length) + BIOMES.length) % BIOMES.length]!;
-  return generateLevel(seedOf(dayKey), { dayKey, dayNumber, biome });
+  const plan = WEEK[weekdayOf(dayKey)]!;
+  const gen = generateLevel(seedOf(dayKey), { dayKey, dayNumber, biome }, plan);
+  gen.level.theme = plan.theme;
+  gen.level.bannedParts = [...plan.bannedParts];
+  return gen;
 }
 
 const pathAt = (path: number[], i: number): Vec2 => ({ x: path[2 * i]!, z: path[2 * i + 1]! });
@@ -163,17 +224,41 @@ function turnSteps(v: Vec2): number[] {
   return out;
 }
 
+/** Places one reference part at sample `i` of the current reference path. */
+function placePart(rng: Rng, kind: PartKind, path: number[], i: number): Part | null {
+  const p = pathAt(path, i);
+  const q = pathAt(path, i - 1);
+  const v = { x: p.x - q.x, z: p.z - q.z };
+  const id = `ref-${kind}`;
+  if (kind === 'ring' || kind === 'sail') {
+    // A gate faces along the new heading; a sail's normal faces back toward the rocket.
+    const turns = turnSteps(kind === 'ring' ? v : { x: -v.x, z: -v.z });
+    return turns.length ? { id, kind, x: p.x, z: p.z, rot: pick(rng, turns) } : null;
+  }
+  if (kind === 'nebula') return { id, kind, x: p.x, z: p.z, rot: 0 };
+  // Fields sit beside the path.
+  const len = Math.sqrt(v.x * v.x + v.z * v.z);
+  const off = range(rng, 1.4, 2.4) * (rng() < 0.5 ? 1 : -1);
+  return { id, kind, x: p.x - (v.z / len) * off, z: p.z + (v.x / len) * off, rot: 0 };
+}
+
 /**
  * Builds a layout backwards from a known solution: fly the rocket with reference parts, put the
  * station where it ends up, then scatter hazards clear of that path. A final simulation confirms
- * the reference delivers and an empty build does not.
+ * the reference delivers, needs every one of its parts, and an empty build does not deliver.
+ * `plan` defaults to Monday's open plan (used by the UGC editor's fresh layouts).
  */
 export function generateLevel(
   seed: number,
   meta: { dayKey: string; dayNumber: number; biome: Biome },
+  plan: DayPlan = WEEK[1]!,
 ): GeneratedLevel {
   const rng = mulberry32(seed);
   const { biome } = meta;
+  // The level's featured build gets the first half of the attempts, then any allowed build may win.
+  // Some builds (e.g. ring+nebula) rarely prove every part necessary, so this keeps them in rotation.
+  if (plan.builds.some((b) => b.some((k) => plan.bannedParts.includes(k)))) throw new Error('levelGen: plan builds a banned part');
+  const featured = pick(rng, plan.builds);
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const planetR = range(rng, ...biome.planetRadius);
@@ -199,57 +284,38 @@ export function generateLevel(
       station: { x: 1e6, z: 1e6, radius: 0.9 }, // placed below
       asteroids: [],
       debris: [],
-      budget: DEFAULT_BUDGET,
+      budget: plan.budget,
       par: 0,
       bounds: biome.bounds,
       maxTime: MAX_TIME,
     };
 
-    // 1. Boost ring on the free-flight path, turning the rocket 15-60 degrees.
-    const free = simulate(level, []);
-    const i1 = Math.round(range(rng, 0.6, 1.6) * HZ);
-    if (free.steps <= i1 + 1) continue;
-    const p1 = pathAt(free.path, i1);
-    const prev = pathAt(free.path, i1 - 1);
-    const turns = turnSteps({ x: p1.x - prev.x, z: p1.z - prev.z });
-    if (turns.length === 0) continue;
-    const reference: Part[] = [{ id: 'ref-ring', kind: 'ring', x: p1.x, z: p1.z, rot: pick(rng, turns) }];
-
-    // 2. Optional second part near the boosted path for variety.
-    if (rng() < 0.6) {
-      const boosted = simulate(level, reference);
-      const i = i1 + Math.round(range(rng, 0.6, 1.2) * HZ);
-      if (boosted.steps > i + 1) {
-        const p = pathAt(boosted.path, i);
-        const q = pathAt(boosted.path, i - 1);
-        const kind = pick<PartKind>(rng, ['buoy', 'sail', 'repulsor']);
-        const len = dist(p, q);
-        const nx = -(p.z - q.z) / len;
-        const nz = (p.x - q.x) / len;
-        const off = kind === 'sail' ? 0 : range(rng, 1.4, 2.4) * (rng() < 0.5 ? 1 : -1);
-        const turns2 = turnSteps({ x: q.x - p.x, z: q.z - p.z }); // sail normal faces the rocket
-        reference.push({
-          id: `ref-${kind}`,
-          kind,
-          x: p.x + nx * off,
-          z: p.z + nz * off,
-          rot: turns2.length ? pick(rng, turns2) : 0,
-        });
-      }
+    // 1. Reference parts, each placed on the path flown with the parts before it.
+    const build = attempt <= MAX_ATTEMPTS / 2 ? featured : pick(rng, plan.builds);
+    const reference: Part[] = [];
+    let i1 = 0;
+    for (const kind of build) {
+      const path = simulate(level, reference);
+      const i = i1 + Math.round((i1 ? range(rng, 0.6, 1.4) : range(rng, 0.6, 2.4)) * HZ);
+      if (path.steps <= i + 1) break;
+      const part = placePart(rng, kind, path.path, i);
+      if (!part) break;
+      reference.push(part);
+      i1 = i;
     }
+    if (reference.length < build.length) continue;
 
-    // 3. Station in high orbit, where the reference flight first climbs past a random radius.
+    // 2. Station in high orbit, where the reference flight first climbs past a random radius.
     const ref = simulate(level, reference);
-    if (!ref.events.some((e) => e.type === 'ring')) continue;
     const stationR = range(rng, STATION_R_MIN, STATION_R_MAX);
-    let i2 = i1 + HZ;
+    let i2 = i1 + 1;
     while (i2 <= ref.steps && dist2(pathAt(ref.path, i2)) < stationR * stationR) i2++;
     if (i2 > ref.steps) continue;
     const st = pathAt(ref.path, i2);
     if (dist2(st) > STATION_R_MAX * STATION_R_MAX) continue; // fast step overshot the high-orbit band
     level.station = { ...st, radius: 0.9 };
 
-    // 4. Hazards and starter debris, kept clear of the reference path, launch, and station.
+    // 3. Hazards and starter debris, kept clear of the reference path, launch, and station.
     const scatter = (count: number, radiusOf: () => number, clearance: number, debris = false): Circle[] => {
       const out: Circle[] = [];
       for (let tries = 0; out.length < count && tries < count * 60; tries++) {
@@ -268,16 +334,19 @@ export function generateLevel(
       }
       return out;
     };
-    level.asteroids = scatter(biome.asteroids, () => range(rng, 0.45, 0.85), 1.0);
+    const rocks = plan.asteroids[0] + int(rng, plan.asteroids[1] - plan.asteroids[0] + 1);
+    level.asteroids = scatter(rocks, () => range(rng, 0.45, 0.85), 1.0);
     const sats = scatter(STARTER_DEBRIS_COUNT, () => DEBRIS_RADIUS, 0.8, true);
-    if (level.asteroids.length < biome.asteroids || sats.length < STARTER_DEBRIS_COUNT) continue;
+    if (level.asteroids.length < rocks || sats.length < STARTER_DEBRIS_COUNT) continue;
     level.debris = sats.map(
-      (s, i): Debris => ({ id: `starter-${i}`, x: s.x, z: s.z, user: STARTER_USERS[i]!, ...debrisLivery(STARTER_USERS[i]!) }),
+      (s, i): Debris => ({ id: `starter-${i}`, x: s.x, z: s.z, user: PROBE_NAMES[i]!, isStarter: true, ...debrisLivery(PROBE_NAMES[i]!) }),
     );
 
-    // 5. Solvability sanity check. Asteroids pull the rocket, so this re-flight (with them in
+    // 4. Solvability sanity check. Asteroids pull the rocket, so this re-flight (with them in
     // place) is what proves the reference still delivers.
     if (REFERENCE_SPINS.some((launchSpin) => simulate(level, reference, { launchSpin }).outcome !== 'delivered')) continue;
+    // Every reference part must matter, so the par build really uses the day's hardware.
+    if (reference.some((_, j) => simulate(level, reference.filter((__, k) => k !== j)).outcome === 'delivered')) continue;
     if (!unassistedSafe(level)) continue;
 
     level.par = partsCost(reference);

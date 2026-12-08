@@ -24,7 +24,9 @@ export const REPULSOR_STRENGTH = 30;
 export const FIELD_RADIUS = 5;
 export const DEBRIS_RADIUS = 0.4;
 export const DEBRIS_RESTITUTION = 0.9;
-export const PREVIEW_SECONDS = 2.5;
+export const PREVIEW_SECONDS = 5.5;
+/** Only this many debris bounces earn style points, so bounce farming does not pay. */
+export const MAX_SCORED_BOUNCES = 2;
 export const NEBULA_RADIUS = 1.65;
 /** Per-step velocity factor inside a nebula (aerobraking). */
 export const NEBULA_DRAG = 0.988;
@@ -365,6 +367,6 @@ export function scoreRun(level: Level, parts: readonly Part[], result: SimResult
   const base = 500;
   const budgetSaved = (level.budget - cost) * 10;
   const speed = Math.max(0, Math.round((level.maxTime - result.time) * 20));
-  const style = new Set(parts.map((p) => p.kind)).size * 25 + result.bounces * 40;
+  const style = new Set(parts.map((p) => p.kind)).size * 25 + Math.min(result.bounces, MAX_SCORED_BOUNCES) * 40;
   return { base, budgetSaved, speed, style, total: base + budgetSaved + speed + style, underPar: cost <= level.par };
 }

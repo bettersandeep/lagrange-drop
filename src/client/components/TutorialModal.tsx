@@ -123,7 +123,7 @@ const WreckArt = ({ x, y }: { x: number; y: number }) => (
 const STEPS: { title: string; body: string; art: ReactNode }[] = [
   {
     title: 'Build the Route',
-    body: 'Your planet rotates continuously - build your orbital route, then hit LAUNCH when your rocket lines up! Pick a space part below (Ion Gate, Moonlet, Solar Sail, Pulsar, or Aerobrake), then tap space to place it. Guide the rocket into the station.',
+    body: 'Pick a space part below (Ion Gate, Moonlet, Solar Sail, Pulsar, or Aerobrake), then tap empty space to place it. The dotted line shows your flight path. Hit LAUNCH and guide the rocket into the station.',
     art: (
       <>
         <SpaceBg id="s1" />
@@ -137,7 +137,7 @@ const STEPS: { title: string; body: string; art: ReactNode }[] = [
   },
   {
     title: 'Aim & Adjust',
-    body: 'Select any Ion Gate or Solar Sail, then drag its golden aim handle — or use the angle slider and Q / E keys — to steer the rocket.',
+    body: 'Select any Ion Gate or Solar Sail, then drag its golden aim handle (or use the angle slider and Q / E keys) to steer the rocket.',
     art: (
       <>
         <SpaceBg id="s2" />

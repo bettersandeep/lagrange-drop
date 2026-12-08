@@ -22,7 +22,7 @@ const PAN_DETENT = 0.05;
 const TIPS = [
   'Asteroids pull with their own gravity. Skim close to slingshot around them.',
   'Select an Ion Gate or Solar Sail, then drag its amber knob or press Q / E to aim.',
-  'Hover floating debris satellites to see which Redditor crashed there.',
+  'Tap or hover floating wreckage to see who crashed there.',
   'You can bounce off Community Debris to bend your path and save budget.',
   'Deliver under the Par budget for a Gold medal and a higher leaderboard score.',
   'Moonlets curve trajectories gently. Pair one with a Solar Sail for tight turns.',
@@ -189,8 +189,8 @@ function DebrisTip({ hover }: { hover: DebrisHover }) {
         {hover.avatarUrl ? <img src={hover.avatarUrl} alt="" /> : hover.user.charAt(0).toUpperCase()}
       </span>
       <span className="tooltip-text">
-        <b>u/{hover.user}</b>
-        <small>{hover.variantLabel ?? 'Wreckage'}</small>
+        <b>{hover.isStarter ? hover.user : `u/${hover.user}`}</b>
+        <small>{hover.isStarter ? 'Orbital Probe' : (hover.variantLabel ?? 'Wreckage')}</small>
       </span>
     </div>
   );
@@ -216,7 +216,9 @@ export function GameHUD(p: Props) {
     <div className="hud">
       <header className="strip">
         <div className="flight-id">
-          <span className="flight-badge">{p.title}</span>
+          <span className="flight-badge" title={p.level.theme ? `${p.level.theme.label}: ${p.level.theme.note}` : undefined}>
+            {p.title}
+          </span>
           {/* Last word only ("Mossy Meadow" -> "Meadow") so the plate never truncates. */}
           <span className={`badge biome-${p.level.biome}`} title={biomeOf(p.level.biome).name}>
             {biomeOf(p.level.biome).name.split(' ').pop()}
@@ -267,7 +269,7 @@ export function GameHUD(p: Props) {
         {p.status ? (
           <div className="hint panel">{p.status}</div>
         ) : p.showHint ? (
-          building && <div className="hint panel">Pick a part below, tap space to place it, then Launch.</div>
+          building && <div className="hint panel">Pick a part below, tap empty space to place it, then Launch.</div>
         ) : (
           building && !p.selected && tipsOn && <Tip index={tip} onNext={() => setTip((i) => i + 1)} onHide={hideTips} />
         )}
@@ -281,20 +283,21 @@ export function GameHUD(p: Props) {
             {KINDS.map((k, i) => {
               const info = PART_INFO[k];
               const tooPricey = PART_COSTS[k] > left;
+              const offline = p.level.bannedParts?.includes(k) ?? false;
               return (
                 <button
                   key={k}
                   className={`part-btn ${p.tool === k ? 'active' : ''}`}
-                  disabled={p.phase === 'flying' || tooPricey}
+                  disabled={p.phase === 'flying' || tooPricey || offline}
                   onClick={() => p.onTool(building && p.tool === k ? null : k)}
-                  title={`${info.name} (${i + 1}): ${info.tip}`}
-                  aria-label={`${info.name}, $${PART_COSTS[k]}M USD`}
+                  title={offline ? `${info.name}: offline today` : `${info.name} (${i + 1}): ${info.tip}`}
+                  aria-label={`${info.name}, $${PART_COSTS[k]}M USD${offline ? ', offline today' : ''}`}
                   aria-pressed={p.tool === k}
                 >
                   <span className="part-key">{i + 1}</span>
                   <Icon size={22}>{PART_GLYPH[k]}</Icon>
                   <span className="part-name">{info.short}</span>
-                  <span className="part-cost">{PART_COSTS[k]}</span>
+                  <span className={`part-cost ${offline ? 'off' : ''}`}>{offline ? 'OFF' : PART_COSTS[k]}</span>
                 </button>
               );
             })}

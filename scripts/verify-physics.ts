@@ -1,11 +1,12 @@
 // Generates 30 consecutive daily levels and checks determinism, solvability, and numeric sanity.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { EXPLOIT_SPINS, generateDailyLevel } from '../src/shared/levelGen';
+import { EXPLOIT_SPINS, WEEK, generateDailyLevel, unassistedSafe, weekdayOf } from '../src/shared/levelGen';
 import { isDeepStrictEqual as deepEq } from 'node:util';
 import {
   ASCENT_STEPS,
   LAUNCH_ALTITUDE,
+  PREVIEW_SECONDS,
   dir,
   normalizeSpin,
   planetSoi,
@@ -33,6 +34,10 @@ for (let t = -20; t <= 20; t += 0.001) {
   assert.ok(n >= 0 && n < 2 * Math.PI && Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-9, `normalizeSpin(${t}) = ${n}`);
 }
 
+assert.equal(PREVIEW_SECONDS, 5.5);
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const seenThemes = new Set<string>();
+
 const digest = createHash('sha256');
 const rows: string[] = [];
 const start = Date.parse('2026-12-08');
@@ -44,6 +49,31 @@ for (let d = 0; d < DAYS; d++) {
   assert.deepEqual(a, b, `${dayKey}: generator not deterministic`);
 
   const { level, reference } = a;
+  // Weekly curve: the UTC weekday picks the theme, budget, asteroid count, and banned parts.
+  const plan = WEEK[weekdayOf(dayKey)]!;
+  const banned = level.bannedParts ?? [];
+  assert.equal(new Date(`${dayKey}T12:00:00Z`).getUTCDay(), weekdayOf(dayKey), `${dayKey}: weekday`);
+  assert.deepEqual(level.theme, plan.theme, `${dayKey}: theme`);
+  assert.deepEqual(banned, plan.bannedParts, `${dayKey}: bannedParts`);
+  assert.equal(level.budget, plan.budget, `${dayKey}: budget`);
+  assert.ok(level.asteroids.length >= plan.asteroids[0] && level.asteroids.length <= plan.asteroids[1], `${dayKey}: asteroid count`);
+  assert.ok(reference.every((p) => !banned.includes(p.kind)), `${dayKey}: reference uses a banned part`);
+  assert.ok(level.par <= level.budget, `${dayKey}: par over budget`);
+  if (plan.theme.id === 'tight-budget') assert.ok(level.par >= 40 && level.par <= 55, `${dayKey}: Sunday par ${level.par}`);
+  if (plan.theme.id === 'open-orbit') assert.equal(reference.length, 1, `${dayKey}: Monday par is not 1 part`);
+  seenThemes.add(plan.theme.id);
+  // Every reference part is needed: dropping any one of them fails to deliver.
+  for (let j = 0; j < reference.length; j++) {
+    const fewer = reference.filter((_, k) => k !== j);
+    assert.notEqual(simulate(level, fewer).outcome, 'delivered', `${dayKey}: reference part ${reference[j]!.kind} not needed`);
+  }
+  assert.ok(unassistedSafe(level), `${dayKey}: unassistedSafe failed`);
+
+  // Starter wrecks are clearly synthetic probes, never fake Redditors.
+  assert.ok(
+    level.debris.every((s, i) => s.isStarter === true && s.user === `Probe-${String(i + 1).padStart(2, '0')}`),
+    `${dayKey}: starter debris names`,
+  );
   assert.equal(level.debris.length, 12, `${dayKey}: expected 12 starter debris`);
   assert.ok(level.debris.every((s) => s.variant !== undefined && /^#[0-9a-f]{6}$/.test(s.accent ?? '')), `${dayKey}: debris livery`);
   // Starter debris is already safe; wrecks at the core, on the surface, in a rock, or past the bounds get moved to a safe spot.
@@ -106,6 +136,9 @@ for (let d = 0; d < DAYS; d++) {
   assert.ok(Math.hypot(spun.path[0]! - (lx * c + lz * s), spun.path[1]! - (-lx * s + lz * c)) < 1e-12, `${dayKey}: spun launch pad`);
   const score = scoreRun(level, reference, ref);
   assert.ok(score.total > 0 && score.underPar, `${dayKey}: bad reference score`);
+  // Bounce farming: style counts at most 2 debris bounces.
+  const style = (bounces: number) => scoreRun(level, reference, { ...ref, bounces }).style;
+  assert.ok(style(1) < style(2) && style(2) === style(3) && style(2) === style(50), `${dayKey}: bounce bonus not capped`);
 
   // SOI cutoff: a rocket starting outside Earth's SOI feels no planet gravity, flies a straight line, and escapes.
   const soi = planetSoi(level.planet);
@@ -152,7 +185,12 @@ for (let d = 0; d < DAYS; d++) {
   rows.push(
     [
       dayKey,
+      WEEKDAYS[weekdayOf(dayKey)],
       `#${level.dayNumber}`.padEnd(4),
+      `${level.theme!.difficulty} - ${level.theme!.label}`.padEnd(32),
+      `$${level.budget}M`.padEnd(5),
+      `banned ${banned.join(',') || '-'}`.padEnd(15),
+      `rocks ${level.asteroids.length}`,
       level.biome.padEnd(7),
       `try ${a.attempts}`.padEnd(7),
       `par ${level.par}`.padEnd(6),
@@ -164,5 +202,6 @@ for (let d = 0; d < DAYS; d++) {
   );
 }
 
+assert.equal(seenThemes.size, 7, 'not every weekday theme was generated');
 console.log(rows.join('\n'));
 console.log(`\nOK: ${DAYS} days, ${DAYS * FUZZ_PER_DAY} fuzz runs, digest ${digest.digest('hex').slice(0, 16)}`);

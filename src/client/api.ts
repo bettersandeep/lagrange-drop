@@ -1,14 +1,15 @@
 // Typed client for the Devvit Web server (src/server/index.ts).
-// Outside Reddit (plain `vite` dev server) /api/init fails, and every call switches to a local mock
-// backed by the shared level generator, physics, and localStorage.
+// On localhost (plain `vite` dev server) /api/init fails, and every call switches to a local mock
+// backed by the shared level generator, physics, and localStorage. Inside Reddit a failed init throws.
 
-import { generateDailyLevel } from '../shared/levelGen';
+import { generateDailyLevel, unassistedSafe } from '../shared/levelGen';
 import { normalizeSpin, partsCost, sanitizeDebrisPos, scoreRun, simulate } from '../shared/physics';
 import { dayKeyOf } from '../shared/prng';
 import type {
   CommentResponse,
   CommunityDebris,
   DebrisMessage,
+  DebrisRequest,
   FlairLabel,
   InitResponse,
   LeaderboardEntry,
@@ -18,7 +19,6 @@ import type {
   ScoreResponse,
   UgcPublishRequest,
   UgcPublishResponse,
-  Vec2,
 } from '../shared/types';
 
 type DevvitClient = typeof import('@devvit/web/client');
@@ -58,11 +58,15 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 
 // ---------- public API ----------
 
+const onLocalhost = () => ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
 export async function init(): Promise<InitResponse> {
   await devvitReady;
   try {
     return await call<InitResponse>('/api/init');
   } catch (err) {
+    // Inside Reddit a fake "LocalPilot" session would lose every score; surface the failure instead.
+    if (!onLocalhost()) throw err;
     console.info('[api] /api/init unavailable, using local mock mode', err);
     local = true;
     return mock.init();
@@ -72,8 +76,8 @@ export async function init(): Promise<InitResponse> {
 export const submitScore = (req: ScoreRequest): Promise<ScoreResponse> =>
   local ? Promise.resolve(mock.score(req)) : call<ScoreResponse>('/api/score', req);
 
-export const postDebris = (p: Vec2): Promise<CommunityDebris> =>
-  local ? Promise.resolve(mock.debris(p)) : call<{ debris: CommunityDebris }>('/api/debris', p).then((r) => r.debris);
+export const postDebris = (req: DebrisRequest): Promise<CommunityDebris> =>
+  local ? Promise.resolve(mock.debris(req)) : call<{ debris: CommunityDebris }>('/api/debris', req).then((r) => r.debris);
 
 export async function postComment(): Promise<CommentResponse> {
   if (local) return mock.comment();
@@ -243,7 +247,16 @@ const mock = (() => {
       };
     },
 
-    debris(p: Vec2): CommunityDebris {
+    // Mirrors POST /api/debris: re-fly the crash and place the wreck where it really ended.
+    debris(req: DebrisRequest): CommunityDebris {
+      const lvl = level!;
+      const launchSpin = normalizeSpin(req.launchSpin ?? 0);
+      const run = [[...lvl.debris, ...community()], lvl.debris]
+        .map((debris) => simulate({ ...lvl, debris }, req.parts, { launchSpin }))
+        .find((r) => r.outcome !== 'delivered');
+      if (!run) throw new ApiError('This build delivers. Wreckage rejected.', 422);
+      const p = sanitizeDebrisPos(lvl, run.end.x, run.end.z);
+      if (!p) throw new ApiError('No safe orbit for this debris', 422);
       const createdAt = Date.now();
       const d: CommunityDebris = { id: `${LOCAL_USER}-${createdAt}`, x: p.x, z: p.z, user: LOCAL_USER, createdAt };
       store.set(`debris:${scope}`, [...community(), d].slice(-40));
@@ -262,7 +275,7 @@ const mock = (() => {
 
     publish(req: UgcPublishRequest): UgcPublishResponse {
       if (partsCost(req.parts) > req.level.budget) throw new ApiError('Proof build is over budget', 400);
-      if (simulate(req.level, []).outcome === 'delivered') {
+      if (!unassistedSafe(req.level)) {
         throw new ApiError('The rocket delivers with no parts. Make it a puzzle!', 422);
       }
       if (simulate(req.level, req.parts).outcome !== 'delivered') {

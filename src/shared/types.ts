@@ -35,9 +35,20 @@ export interface Debris extends Vec2 {
   accent?: string;
   /** Reddit Snoovatar URL of the user, when available. */
   avatarUrl?: string;
+  /** Seeded probe wreck from the level generator, not a real player's crash. */
+  isStarter?: boolean;
 }
 
 export type BiomeId = 'meadow' | 'glacier' | 'coral' | 'ember' | 'candy';
+
+export type Difficulty = 'Cadet' | 'Director' | 'Anomaly' | 'Deep Space';
+
+export interface LevelTheme {
+  id: string;
+  label: string;
+  note: string;
+  difficulty: Difficulty;
+}
 
 export interface Level {
   id: string;
@@ -58,6 +69,10 @@ export interface Level {
   /** Escape radius around the origin. */
   bounds: number;
   maxTime: number;
+  /** Daily mission identity. Absent on UGC and older levels. */
+  theme?: LevelTheme;
+  /** Parts that cannot be placed on this level. Absent = all parts allowed. */
+  bannedParts?: PartKind[];
 }
 
 export type Outcome = 'delivered' | 'crashed' | 'escaped' | 'timeout';
@@ -130,7 +145,15 @@ export interface ScoreResponse {
   flair: FlairLabel;
 }
 
-export type DebrisRequest = Vec2;
+/** A crashed run. The server re-flies it and places the wreck where it really ended. */
+export interface DebrisRequest {
+  scope: string;
+  dateKey: string;
+  postId: string;
+  parts: Part[];
+  /** Same meaning as `ScoreRequest.launchSpin`. Default 0. */
+  launchSpin?: number;
+}
 
 export interface DebrisMessage {
   scope: string;

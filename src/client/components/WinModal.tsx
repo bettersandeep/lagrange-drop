@@ -31,6 +31,7 @@ interface Props {
   error: string | null;
   leaderboard: LeaderboardEntry[];
   username: string | null;
+  isUgc: boolean;
   onComment: () => Promise<CommentResponse>;
   onAgain: () => void;
   onBuild: () => void;
@@ -87,7 +88,7 @@ export function WinModal(p: Props) {
           base {b.base} + saved {b.budgetSaved} + speed {b.speed} + style {b.style}
         </div>
 
-        <h3>Daily leaderboard</h3>
+        <h3>{p.isUgc ? 'Course Leaderboard' : 'Daily Leaderboard'}</h3>
         <div className="board-wrap">
           <LeaderboardTable rows={p.response?.leaderboard ?? p.leaderboard} me={p.username} />
         </div>

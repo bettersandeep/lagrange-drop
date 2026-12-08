@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { partsCost, sanitizeDebrisPos, scoreRun } from '../shared/physics';
+import { partsCost, scoreRun } from '../shared/physics';
 import type {
   CommunityDebris,
   InitResponse,
@@ -12,7 +12,7 @@ import type {
   SimResult,
 } from '../shared/types';
 import * as api from './api';
-import { isMusicEnabled, isMuted, playNebula, setMusicEnabled, toggleMute, unlockAudio } from './audio/synth';
+import { isMusicEnabled, isMuted, playNebula, setMusicEnabled, startMusic, toggleMute, unlockAudio } from './audio/synth';
 import { FeedSplash } from './components/FeedSplash';
 import { GameHUD, PART_INFO, type Phase } from './components/GameHUD';
 import { TUTORIAL_KEY, TutorialModal } from './components/TutorialModal';
@@ -67,7 +67,10 @@ export function App() {
   const sceneRef = useRef<OrbitalScene | null>(null);
   const handlers = useRef<Handlers | null>(null);
 
+  const retryInit = useRef<() => void>(() => undefined);
+
   const [init, setInit] = useState<InitResponse | null>(null);
+  const [initError, setInitError] = useState(false);
   const [splash, setSplash] = useState(true);
   const [phase, setPhase] = useState<Phase>('build');
   const [parts, setParts] = useState<Part[]>([]);
@@ -105,14 +108,25 @@ export function App() {
 
     let alive = true;
     let unsubscribe: () => void = () => {};
-    void api.init().then((data) => {
-      if (!alive) return;
-      scene.loadLevel(data.level);
-      setInit(data);
-      setCommunity(data.debris);
-      setSplash(!api.isExpanded());
-      unsubscribe = api.subscribeDebris(data.scope, (d) => setCommunity((c) => addUnique(c, d)));
-    });
+    const load = () => {
+      setInitError(false);
+      api.init().then(
+        (data) => {
+          if (!alive) return;
+          scene.loadLevel(data.level);
+          setInit(data);
+          setCommunity(data.debris);
+          setSplash(!api.isExpanded());
+          unsubscribe = api.subscribeDebris(data.scope, (d) => setCommunity((c) => addUnique(c, d)));
+        },
+        (err: unknown) => {
+          console.warn('[app] init failed', err);
+          if (alive) setInitError(true);
+        },
+      );
+    };
+    retryInit.current = load;
+    load();
 
     const onKey = (e: KeyboardEvent) => handlers.current?.key(e);
     window.addEventListener('keydown', onKey);
@@ -126,6 +140,11 @@ export function App() {
   }, []);
 
   useEffect(() => sceneRef.current?.setSplashMode(splash), [splash]);
+
+  // Music waits until the player enters the game; taps on the inline feed splash stay silent.
+  useEffect(() => {
+    if (init && !splash) startMusic();
+  }, [init, splash]);
 
   useEffect(() => {
     if (init && !splash && !seenTutorial()) setTutorial(true);
@@ -151,6 +170,7 @@ export function App() {
   const scene = () => sceneRef.current!;
 
   const pickTool = (k: PartKind | null) => {
+    if (k && !ugc && init?.level.bannedParts?.includes(k)) return; // offline today
     // After a crash, escape, or timeout, picking a part goes straight back to building.
     if (k && phase === 'ended' && !win) reset();
     setTool(k);
@@ -192,13 +212,17 @@ export function App() {
     setMusic(!music);
   };
 
-  const dropDebris = (r: SimResult) => {
-    // Anonymous viewers cannot post. Wrecks inside the planet or a hazard are ejected to safe orbit.
+  const dropDebris = () => {
+    // Anonymous viewers cannot post. The server re-flies the crash and places the wreck itself.
     if (!init?.username) return;
-    const p = sanitizeDebrisPos(init.level, r.end.x, r.end.z);
-    if (!p) return;
     api
-      .postDebris(p)
+      .postDebris({
+        scope: init.scope,
+        dateKey: init.level.dayKey,
+        postId: init.postId ?? '',
+        parts: scene().getParts(),
+        launchSpin: scene().getLaunchSpin(),
+      })
       .then((d) => {
         setCommunity((c) => addUnique(c, d));
         setStatus((s) => s && `${s} Your wreck is now community debris.`);
@@ -240,7 +264,9 @@ export function App() {
 
   const enterBuilder = () => {
     if (!init) return;
-    const level: Level = { ...structuredClone(init.level), id: 'ugc-draft', dayNumber: 0, debris: [], par: 0 };
+    // Custom courses have no daily theme and allow every part.
+    const { theme: _theme, bannedParts: _banned, ...daily } = structuredClone(init.level);
+    const level: Level = { ...daily, id: 'ugc-draft', dayNumber: 0, debris: [], par: 0 };
     setWin(null);
     setBoard(false);
     setUgc({ level, proof: null, saved: scene().getParts() });
@@ -277,7 +303,7 @@ export function App() {
       } else if (r.outcome === 'delivered') submitScore(r);
       else {
         setStatus(OUTCOME_MSG[r.outcome]);
-        dropDebris(r);
+        dropDebris();
       }
     },
     levelEdit: (level) => {
@@ -327,7 +353,17 @@ export function App() {
     <div className="app">
       <div ref={host} className="stage" />
 
-      {!init && <div className="loading">Warming up the thrusters…</div>}
+      {!init &&
+        (initError ? (
+          <div className="loading load-error" onClick={() => retryInit.current()}>
+            <div>
+              <p>Could not reach Reddit. Tap to retry.</p>
+              <button className="btn btn-primary">Retry</button>
+            </div>
+          </div>
+        ) : (
+          <div className="loading">Warming up the thrusters…</div>
+        ))}
 
       {init && splash && <FeedSplash init={init} onPlay={play} />}
 
@@ -385,6 +421,7 @@ export function App() {
           error={win.error}
           leaderboard={init.leaderboard}
           username={init.username}
+          isUgc={init.isUgcPost}
           onComment={api.postComment}
           onAgain={reset}
           onBuild={() => {
@@ -399,7 +436,7 @@ export function App() {
       {board && init && (
         <div className="modal-backdrop" onClick={() => setBoard(false)}>
           <div className="modal panel" role="dialog" aria-label="Leaderboard" onClick={(e) => e.stopPropagation()}>
-            <h2>{init.isUgcPost ? 'Course' : 'Daily'} leaderboard</h2>
+            <h2>{init.isUgcPost ? 'Course Leaderboard' : 'Daily Leaderboard'}</h2>
             <div className="board-wrap">
               <LeaderboardTable rows={init.leaderboard} me={init.username} />
             </div>

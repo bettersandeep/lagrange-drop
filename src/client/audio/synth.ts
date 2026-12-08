@@ -23,11 +23,13 @@ function audio(): { ctx: AudioContext; out: GainNode } | null {
   return { ctx, out: master! };
 }
 
-/** Call once at startup: unlocks audio on the first pointer or key gesture. */
+/**
+ * Call once at startup: unlocks audio on the first pointer or key gesture. Music does not start
+ * here (a tap on the feed splash must stay silent); the app calls `startMusic` on entering the game.
+ */
 export function unlockAudio(): void {
   const unlock = () => {
     audio();
-    startMusic();
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('keydown', unlock);
   };

@@ -118,6 +118,14 @@ svg {
   color: var(--stone);
   animation: pulse 1.4s ease-in-out infinite;
 }
+.load-error {
+  animation: none;
+  text-align: center;
+  cursor: pointer;
+}
+.load-error p {
+  margin: 0 0 12px;
+}
 
 /* ---------- keycaps ---------- */
 
@@ -321,6 +329,9 @@ svg {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--stone);
+}
+.splash-theme {
+  color: var(--brass);
 }
 .splash-title {
   margin: 10px 0 4px;
@@ -892,6 +903,14 @@ svg {
 }
 .part-btn.active .part-cost {
   color: var(--brass);
+}
+.part-cost.off {
+  color: var(--signal);
+  letter-spacing: 0.08em;
+}
+.part-cost.off::before,
+.part-cost.off::after {
+  content: none;
 }
 .btn-launch,
 .btn-reset {

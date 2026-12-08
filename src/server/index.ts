@@ -3,7 +3,7 @@ import { context, createServer, getServerPort, realtime, reddit, redis } from '@
 import { Hono, type Context as HonoContext } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { BIOMES, biomeOf, debrisLivery, generateDailyLevel } from '../shared/levelGen';
+import { BIOMES, biomeOf, debrisLivery, generateDailyLevel, unassistedSafe } from '../shared/levelGen';
 import {
   MAX_SPEED,
   ROT_STEPS,
@@ -20,7 +20,6 @@ import {
   type Circle,
   type CommentResponse,
   type CommunityDebris,
-  type Debris,
   type FlairLabel,
   type InitResponse,
   type LeaderboardEntry,
@@ -29,6 +28,7 @@ import {
   type PartKind,
   type ScoreBreakdown,
   type ScoreResponse,
+  type SimResult,
   type UgcPublishResponse,
   type Vec2,
 } from '../shared/types';
@@ -112,12 +112,9 @@ function parseLevel(v: unknown, dayKey: string): Level {
     },
     station: circle(o.station, bounds, 0.5, 1.5, 'level.station'),
     asteroids: arr(o.asteroids, 12, 'level.asteroids').map((a, i) => circle(a, bounds, 0.3, 1.5, `level.asteroids[${i}]`)),
-    debris: arr(o.debris, 20, 'level.debris').map(
-      (d, i): Debris => {
-        const user = str(obj(d, `level.debris[${i}]`).user, 24, `level.debris[${i}].user`);
-        return { id: `starter-${i}`, ...point(d, bounds, `level.debris[${i}]`), user, ...debrisLivery(user) };
-      },
-    ),
+    // Client debris is ignored: arbitrary names would pass for real players. Courses start clean,
+    // matching the editor's test flights.
+    debris: [],
     budget: int(o.budget, 20, 200, 'level.budget'),
     par: 0, // set from the proof build
     bounds,
@@ -289,6 +286,7 @@ app.post('/api/score', async (c) => {
   const cost = partsCost(parts);
   if (body.budgetUsed !== cost) fail(400, 'budgetUsed does not match parts');
   if (cost > level.budget) fail(400, 'Build is over budget');
+  if (parts.some((p) => level.bannedParts?.includes(p.kind))) fail(400, 'Build uses a part that is offline today');
   const launchSpin = body.launchSpin === undefined ? 0 : normalizeSpin(num(body.launchSpin, -1e6, 1e6, 'launchSpin'));
 
   // The server re-flies the build and its score is authoritative. Community debris can change
@@ -340,14 +338,19 @@ app.post('/api/score', async (c) => {
   const flair = flairFor(Number(user.deliveries ?? 0), streak);
   if (user.flair !== flair) {
     try {
-      await reddit.setUserFlair({
-        subredditName: context.subredditName,
-        username,
-        text: flair,
-        backgroundColor: FLAIRS[flair],
-        textColor: 'light',
-      });
-      await redis.hSet(uKey, { flair });
+      // Never overwrite a flair the user or mods set; only empty or our own tier labels.
+      const redditor = await reddit.getUserByUsername(username);
+      const current = (await redditor?.getUserFlairBySubreddit(context.subredditName))?.flairText ?? '';
+      if (!current || Object.hasOwn(FLAIRS, current)) {
+        await reddit.setUserFlair({
+          subredditName: context.subredditName,
+          username,
+          text: flair,
+          backgroundColor: FLAIRS[flair],
+          textColor: 'light',
+        });
+        await redis.hSet(uKey, { flair });
+      }
     } catch (err) {
       console.warn('setUserFlair failed (missing flair/mod perms?)', err);
     }
@@ -368,9 +371,32 @@ app.post('/api/debris', async (c) => {
   const username = requireUser();
   const body = await readJson(c);
   const scope = await currentScope();
+  const { level } = scope;
+
+  // Legacy clients may omit these; when present they must match this post.
+  if (body.scope !== undefined && body.scope !== scope.key) fail(409, 'scope does not match this post');
+  if (body.dateKey !== undefined && body.dateKey !== level.dayKey) fail(409, 'This puzzle has rolled over. Reload to play the current one.');
+  if (body.postId !== undefined && body.postId !== (context.postId ?? '')) fail(409, 'postId does not match this post');
+  // No parts = the empty build, which the server can still re-fly honestly.
+  const parts = body.parts === undefined ? [] : parseParts(body.parts, level.bounds);
+  if (partsCost(parts) > level.budget) fail(400, 'Build is over budget');
+  if (parts.some((p) => level.bannedParts?.includes(p.kind))) fail(400, 'Build uses a part that is offline today');
+  const launchSpin = body.launchSpin === undefined ? 0 : normalizeSpin(num(body.launchSpin, -1e6, 1e6, 'launchSpin'));
+
+  // Re-fly the crash so wrecks land only where a real run ended. Same two debris sets as /api/score;
+  // the client flies with community debris unless the player hid it.
+  const community = await communityDebris(scope);
+  let sim: SimResult | null = null;
+  for (const debris of [[...level.debris, ...community], level.debris]) {
+    const run = simulate({ ...level, debris }, parts, { launchSpin });
+    if (run.outcome !== 'delivered') {
+      sim = run;
+      break;
+    }
+  }
+  if (!sim) return fail(422, 'This build delivers. Wreckage rejected.');
   // Escaped rockets stop just past the boundary; crashes can end inside the planet or a hazard.
-  const raw = point(body, scope.level.bounds + 1, 'debris');
-  const p = sanitizeDebrisPos(scope.level, raw.x, raw.z) ?? fail(422, 'No safe orbit for this debris');
+  const p = sanitizeDebrisPos(level, sim.end.x, sim.end.z) ?? fail(422, 'No safe orbit for this debris');
 
   if ((await bumpDailyCounter(`debriscap:${scope.key}:${username}`)) > DEBRIS_PER_USER_PER_DAY) {
     return fail(429, `Max ${DEBRIS_PER_USER_PER_DAY} debris per day`);
@@ -445,7 +471,7 @@ app.post('/api/comment', async (c) => {
   const text = [
     heading,
     '',
-    `u/${username} delivered the parcel!`,
+    `**${username}** delivered the parcel!`, // no u/ mention: posting your own card must not ping you
     '',
     '| Score | Rank | Budget | Flight | Streak |',
     '|:-:|:-:|:-:|:-:|:-:|',
@@ -475,7 +501,8 @@ app.post('/api/ugc/publish', async (c) => {
 
   const cost = partsCost(parts);
   if (cost > level.budget) fail(400, 'Proof build is over budget');
-  if (simulate(level, []).outcome === 'delivered') fail(422, 'The rocket delivers with no parts. Make it a puzzle!');
+  // Every checked planet spin, so the course cannot be farmed with a 0-part build.
+  if (!unassistedSafe(level)) fail(422, 'The rocket delivers with no parts. Make it a puzzle!');
   if (simulate(level, parts).outcome !== 'delivered') fail(422, 'Your proof build does not deliver. Beat your own level first.');
   level.par = cost;
 

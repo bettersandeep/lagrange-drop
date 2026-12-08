@@ -48,6 +48,8 @@ export interface DebrisHover {
   avatarUrl?: string;
   accent?: string;
   variantLabel?: string;
+  /** Seeded probe wreck, not a Redditor. */
+  isStarter?: boolean;
 }
 
 const DEBRIS_LABELS = ['Snapped Solar Wing', 'Cracked Capsule', 'Twisted Dish Antenna', 'Spent Booster Stage'];
@@ -1348,7 +1350,9 @@ const WELL_ACCEL = 1;
 const MIN_PART_GAP = 0.6;
 const HIT_STOP = 0.22;
 /** Planet, gantry, and rocket rotation speed (rad/s): one revolution in ~39 s. */
-const PLANET_SPIN = 0.16;
+/** Earth spin in rad/s on the feed splash and during flight. Build mode holds it at 0. */
+const SPLASH_SPIN = 0.1;
+const FLIGHT_SPIN = 0.14;
 /** previewTrajectory samples every 3rd step of 2.5 s at 120 Hz: about 101 points. */
 const PREVIEW_MAX_POINTS = 128;
 
@@ -1498,7 +1502,7 @@ export class OrbitalScene {
   private ugc = false;
   private mode: Mode = 'build';
   private nextId = 1;
-  /** Planet rotation around +Y in [0, 2*PI). Survives level reloads, so Earth never snaps back. */
+  /** Planet rotation around +Y in [0, 2*PI). Always 0 in build mode; spins on the splash and in flight. */
   private planetSpin = 0;
   /** `planetSpin` captured (quantized) at the last launch; what the server re-flies. */
   private launchedSpin = 0;
@@ -1741,8 +1745,9 @@ export class OrbitalScene {
     this.hitStop = 0;
     this.endFade = 0;
     this.exhaust.clear();
+    this.setPlanetSpin(0);
     this.placeRocketOnPad();
-    this.preview.visible = true;
+    this.preview.visible = !this.splash;
     this.updatePreview();
   }
 
@@ -1754,6 +1759,12 @@ export class OrbitalScene {
       this.selectPart(null);
       this.setHoveredDebris(null);
       this.drag = { kind: 'none' };
+      this.preview.visible = false;
+    } else if (this.mode === 'build') {
+      this.setPlanetSpin(0);
+      this.placeRocketOnPad();
+      this.preview.visible = true;
+      this.updatePreview();
     }
     this.fitCamera();
   }
@@ -1887,7 +1898,7 @@ export class OrbitalScene {
     this.clouds.rotation.z = 0.25;
     this.world.add(this.clouds);
 
-    // Launch gantry bolted to the planet pivot so it rotates with Earth during flight.
+    // Launch gantry bolted to the planet pivot so it turns with Earth on the splash and during flight.
     this.launchPad = buildLaunchPad();
     this.station = buildStation(level.station.radius);
     this.planetPivot.add(this.launchPad.group);
@@ -1971,7 +1982,8 @@ export class OrbitalScene {
 
   private updatePreview(): void {
     const geo = this.preview.geometry;
-    if (!this.level || this.mode !== 'build') return;
+    // Hidden on the splash; skipping it there saves CPU in the feed.
+    if (!this.level || this.mode !== 'build' || this.splash) return;
     const path = previewTrajectory(this.simLevel(), this.parts, normalizeSpin(this.planetSpin)).path;
     const n = Math.min(path.length / 2, PREVIEW_MAX_POINTS);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -2149,12 +2161,11 @@ export class OrbitalScene {
     const t = this.clock.elapsedTime;
 
     // Earth, gantry, and the seated rocket always turn together; the dotted preview sweeps along.
-    if (!this.ugc && this.level) {
-      this.setPlanetSpin((this.planetSpin + dt * PLANET_SPIN) % (2 * Math.PI));
-      if (this.mode === 'build') {
-        this.placeRocketOnPad();
-        this.updatePreview();
-      }
+    // Build holds Earth at 0 so the preview is rock-steady; splash and flight spin it for show.
+    const spinRate = this.splash ? SPLASH_SPIN : this.mode === 'build' ? 0 : FLIGHT_SPIN;
+    if (!this.ugc && this.level && spinRate) {
+      this.setPlanetSpin((this.planetSpin + dt * spinRate) % (2 * Math.PI));
+      if (this.mode === 'build') this.placeRocketOnPad();
     }
     if (this.clouds) this.clouds.rotation.y += dt * 0.15;
     this.stars.rotation.y += dt * 0.004;
@@ -2485,6 +2496,7 @@ export class OrbitalScene {
     const r = Math.hypot(p.x, p.z);
     if (r < level.planet.radius + 0.8 || r > level.bounds - 0.8) return;
     if (partsCost(this.parts) + PART_COSTS[kind] > level.budget) return;
+    if (level.bannedParts?.includes(kind)) return;
     if (this.parts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < MIN_PART_GAP)) return;
     // Face along the local orbital flow (counter-clockwise tangent) as a sensible default.
     const tangent = Math.atan2(p.x, -p.z);
@@ -2566,6 +2578,7 @@ export class OrbitalScene {
     const look = debrisLook(d);
     this.cb.onHoverDebris?.({
       user: d.user,
+      isStarter: d.isStarter,
       x: ((v.x + 1) / 2) * this.container.clientWidth,
       y: ((1 - v.y) / 2) * this.container.clientHeight,
       avatarUrl: d.avatarUrl,
