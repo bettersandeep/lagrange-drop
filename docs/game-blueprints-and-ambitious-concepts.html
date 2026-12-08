@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Blueprints & Ambitious Concepts - Reddit Game of the Day 2026</title>
+<style>
+:root{--bg:#0b0d12;--panel:#131722;--panel2:#1a1f2d;--line:#262c3d;--text:#e6e9f2;--mute:#8b93a7;--orange:#ff4500;--amber:#ffb020;--cyan:#22d3ee;--green:#34d399;--red:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#1d1430 0,transparent 60%),radial-gradient(900px 500px at -10% 10%,#0e2530 0,transparent 55%),var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+header{padding:28px 32px 0;max-width:1240px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.logo{width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,var(--orange),var(--amber));display:grid;place-items:center;font-weight:900;color:#140800;box-shadow:0 0 24px #ff450055}
+h1{font-size:24px;margin:0;letter-spacing:.3px}
+h1 span{color:var(--amber)}
+.sub{color:var(--mute);font-size:13px;margin-top:2px}
+.countdown{margin-left:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font:600 13px ui-monospace,Menlo,monospace;color:var(--amber)}
+.countdown b{color:var(--orange)}
+nav{display:flex;gap:6px;margin-top:22px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{background:none;border:0;color:var(--mute);font-weight:600;font-size:14px;padding:12px 16px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-family:inherit}
+nav button:hover{color:var(--text)}
+nav button[aria-selected=true]{color:var(--text);border-color:var(--orange)}
+main{max-width:1240px;margin:0 auto;padding:24px 32px 60px}
+section[hidden]{display:none}
+h2{font-size:20px;margin:0 0 6px}
+h3{font-size:17px;margin:0}
+p{margin:6px 0 12px}
+.mute{color:var(--mute)}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:18px}
+.pill{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 9px;border-radius:99px;border:1px solid currentColor;margin:0 6px 6px 0}
+.o{color:var(--orange)}.a{color:var(--amber)}.c{color:var(--cyan)}.gr{color:var(--green)}.r{color:var(--red)}
+ul{margin:6px 0 12px;padding-left:18px}li{margin:3px 0}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:8px 14px;font-size:14px}
+.kv dt{color:var(--amber);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.4px;padding-top:2px}
+.kv dd{margin:0}
+.svgwrap{background:#0d1018;border:1px solid var(--line);border-radius:14px;padding:12px;margin:16px 0}
+.svgwrap svg{width:100%;height:auto;display:block}
+.blue{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:22px;align-items:start}
+@media(max-width:820px){.blue{grid-template-columns:1fr}header,main{padding-left:16px;padding-right:16px}}
+canvas{width:100%;aspect-ratio:4/3;display:block;border-radius:12px;background:#05070c;border:1px solid var(--line);cursor:crosshair}
+.hint{font-size:12px;color:var(--mute);margin-top:6px}
+.oneliner{font-size:15px;color:#cfd5e4;border-left:3px solid var(--orange);padding-left:12px;margin:8px 0 14px}
+.art{border-radius:12px;overflow:hidden;margin:-4px -4px 14px;border:1px solid var(--line)}
+.art svg{display:block;width:100%;height:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.5px;cursor:pointer;user-select:none;white-space:nowrap}
+th:hover{color:var(--text)}
+th[data-dir=asc]::after{content:" \25B2";color:var(--orange)}
+th[data-dir=desc]::after{content:" \25BC";color:var(--orange)}
+td.n{font-variant-numeric:tabular-nums}
+tbody tr:hover{background:#ffffff06}
+.bar{display:flex;align-items:center;gap:8px}
+.bar i{display:block;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--cyan),var(--amber))}
+.risk{font-weight:700;font-size:12px;padding:3px 8px;border-radius:6px}
+.rk1{background:#34d39922;color:var(--green)}.rk2{background:#22d3ee22;color:var(--cyan)}.rk3{background:#ffb02022;color:var(--amber)}.rk4{background:#f8717122;color:var(--red)}
+.tag{font-size:11px;color:var(--mute)}
+.callout{border:1px solid #ff450055;background:#ff45000d;border-radius:12px;padding:14px 16px;margin-top:18px}
+.stat{font:800 28px ui-monospace,Menlo,monospace;color:var(--amber)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">GD</div>
+    <div>
+      <h1>Game Blueprints <span>&amp;</span> Ambitious Concepts</h1>
+      <div class="sub">Reddit Game of the Day Hackathon 2026 - Devvit Web build plan</div>
+    </div>
+    <div class="countdown" id="cd">Deadline: Dec 8, 2026 6:00 PM PST</div>
+  </div>
+  <nav role="tablist">
+    <button role="tab" data-tab="overview" aria-selected="true">Overview &amp; Devvit Architecture</button>
+    <button role="tab" data-tab="adhd" aria-selected="false">Top 3 ADHD Blueprints</button>
+    <button role="tab" data-tab="ambitious" aria-selected="false">4 Ambitious Concepts</button>
+    <button role="tab" data-tab="matrix" aria-selected="false">Decision Matrix</button>
+  </nav>
+</header>
+
+<main>
+<!-- OVERVIEW -->
+<section id="overview" role="tabpanel">
+  <h2>What wins on Reddit</h2>
+  <p class="mute">Judging criteria have equal weight: Delightful UX, Polish, Reddit-Like &amp; Community-Minded, Fresh Recurring Content.</p>
+  <div class="grid g4">
+    <div class="card"><div class="stat">0-3s</div><h3>Feed-first hook</h3><p class="mute">One legible, tactile action. No signup. No wall-of-text tutorial.</p></div>
+    <div class="card"><div class="stat">50%</div><h3>UX + Polish</h3><p class="mute">Spring physics, hit-stop, particle juice, Web Audio synthesis. No asset files.</p></div>
+    <div class="card"><div class="stat">1 seed</div><h3>Shared daily loop</h3><p class="mute">Date-seeded PRNG. All players get the same board, so comments can compare.</p></div>
+    <div class="card"><div class="stat">UGC</div><h3>Reddit is the engine</h3><p class="mute">Flairs, comments, ghosts, tombstones and UGC posts are game systems.</p></div>
+  </div>
+
+  <h2 style="margin-top:28px">Shared Devvit Web architecture</h2>
+  <p class="mute">All 7 concepts use this pipeline. The Scheduler mints a seeded post each day. The feed card is live. Redis and Realtime hold the shared community state.</p>
+  <div class="svgwrap">
+    <svg viewBox="0 0 1000 360" role="img" aria-label="Devvit Web architecture diagram">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8b93a7"/></marker>
+        <marker id="ahc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#22d3ee"/></marker>
+        <linearGradient id="go" x1="0" x2="1"><stop offset="0" stop-color="#ff4500"/><stop offset="1" stop-color="#ffb020"/></linearGradient>
+      </defs>
+      <style>.bx{fill:#151a26;stroke:#2c3448;stroke-width:1.5}.t{fill:#e6e9f2;font:700 14px system-ui,sans-serif}.s{fill:#8b93a7;font:11px ui-monospace,Menlo,monospace}.ln{stroke:#8b93a7;stroke-width:1.6;fill:none;marker-end:url(#ah)}.lc{stroke:#22d3ee;stroke-width:1.6;fill:none;stroke-dasharray:5 4;marker-end:url(#ahc)}</style>
+      <g>
+        <rect class="bx" x="10" y="40" width="160" height="74" rx="12" stroke="url(#go)"/><text class="t" x="24" y="70">Scheduler</text><text class="s" x="24" y="92">cron @ UTC 00:00</text>
+        <rect class="bx" x="210" y="40" width="160" height="74" rx="12"/><text class="t" x="224" y="70">Custom Post</text><text class="s" x="224" y="92">daily seed #N</text>
+        <rect class="bx" x="410" y="40" width="170" height="74" rx="12"/><text class="t" x="424" y="70">In-Line WebView</text><text class="s" x="424" y="92">feed preview + stats</text>
+        <rect class="bx" x="620" y="40" width="170" height="74" rx="12" style="stroke:#ffb020"/><text class="t" x="634" y="70">Expanded Canvas</text><text class="s" x="634" y="92">60fps 2D/3D + audio</text>
+        <rect class="bx" x="830" y="40" width="160" height="74" rx="12"/><text class="t" x="844" y="70">Server</text><text class="s" x="844" y="92">Node/Hono /api/*</text>
+      </g>
+      <path class="ln" d="M170 77H206"/><text class="s" x="150" y="32">submitCustomPost()</text>
+      <path class="ln" d="M370 77H406"/>
+      <path class="ln" d="M580 77H616"/><text class="s" x="520" y="134">requestExpandedMode()</text>
+      <path class="ln" d="M790 70H826"/><path class="ln" d="M826 86H794"/><text class="s" x="782" y="32">REST</text>
+      <g>
+        <rect class="bx" x="420" y="250" width="130" height="70" rx="12" style="stroke:#ff4500"/><text class="t" x="434" y="280">Redis</text><text class="s" x="434" y="300">zsets / hashes</text>
+        <rect class="bx" x="580" y="250" width="130" height="70" rx="12" style="stroke:#22d3ee"/><text class="t" x="594" y="280">Realtime</text><text class="s" x="594" y="300">realtime.send()</text>
+        <rect class="bx" x="740" y="250" width="120" height="70" rx="12"/><text class="t" x="754" y="280">Flairs</text><text class="s" x="754" y="300">setUserFlair()</text>
+        <rect class="bx" x="875" y="250" width="115" height="70" rx="12"/><text class="t" x="889" y="280">Comments</text><text class="s" x="889" y="300">submitComment()</text>
+      </g>
+      <path class="ln" d="M870 114V190H485V246"/>
+      <path class="ln" d="M870 190H645V246"/>
+      <path class="ln" d="M870 190H800V246"/>
+      <path class="ln" d="M910 114V246"/>
+      <path class="lc" d="M600 250C560 200 640 160 690 118"/><text class="s" x="520" y="214" style="fill:#22d3ee">connectRealtime()</text>
+      <path class="lc" d="M440 250C380 200 470 160 480 118"/><text class="s" x="300" y="214" style="fill:#22d3ee">live stats in feed</text>
+    </svg>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3 class="a">Saturated - avoid</h3><ul><li>Daily word / letter puzzles (~50%+ of ecosystem)</li><li>Basic pixel drawing / guessing (Pixelary, Oneline own it)</li></ul></div>
+    <div class="card"><h3 class="c">White space - attack</h3><ul><li>Tactile physics micro-sims (BridgeDit! proved it)</li><li>Async community world-state games</li><li>Non-word deduction (works in all languages)</li><li>Expressive character toys (krawlings, Sword &amp; Supper)</li></ul></div>
+  </div>
+</section>
+
+<!-- ADHD BLUEPRINTS -->
+<section id="adhd" role="tabpanel" hidden>
+  <h2>Top 3 ADHD blueprints</h2>
+  <p class="mute">Each sketch runs live. Click a canvas to interact. These are motion studies of the core loop, not final art.</p>
+  <div id="blueprints"></div>
+</section>
+
+<!-- AMBITIOUS -->
+<section id="ambitious" role="tabpanel" hidden>
+  <h2>4 ambitious Grand Prize concepts</h2>
+  <p class="mute">Past winners (BridgeDit!, krawlings, Sword &amp; Supper, Oneline) share 4 traits: high-craft stylized visuals, a "watch it unfold" spectacle, expressive personality, and community persistence.</p>
+  <div class="grid g2" id="concepts"></div>
+</section>
+
+<!-- MATRIX -->
+<section id="matrix" role="tabpanel" hidden>
+  <h2>Decision matrix</h2>
+  <p class="mute">Click a column header to sort. Fit = Wow + Depth + Replay, minus a risk penalty (Low 0, Low-Med 1, Medium 2, Med-High 2, High 3).</p>
+  <div class="card" style="padding:4px 6px;overflow-x:auto">
+    <table id="mx"><thead><tr>
+      <th data-k="name">Concept</th><th data-k="wow">Visual Wow</th><th data-k="depth">Reddit-Native Depth</th><th data-k="replay">Daily Replay</th><th data-k="risk">Deadline Risk</th><th data-k="fit" data-dir="desc">Fit</th>
+    </tr></thead><tbody></tbody></table>
+  </div>
+  <div class="callout">
+    <h3 class="o">Recommendation</h3>
+    <p><b>Ambitious but safe:</b> Terraform 60 as a 7x7 procedural hex island with a cellular flood sim, or Orbital Architect as the 2.5D version of Gravitational Sacrifice Golf. Both give 3D spectacle with no external models or rigging.</p>
+    <p style="margin:0"><b>Pure polish:</b> 3-Ball Synergy Pachinko or Gravitational Sacrifice Golf. Spend 50% of the time on juice, Web Audio, the in-line feed card, Realtime effects, flairs and comment cards. Polish is 25% of the score. A half-finished 3D epic loses to a sharp 60fps game.</p>
+  </div>
+</section>
+</main>
+
+<script>
+// ---------- Tabs ----------
+const tabs=[...document.querySelectorAll('nav button')];
+tabs.forEach(b=>b.onclick=()=>{tabs.forEach(x=>{x.setAttribute('aria-selected',x===b);document.getElementById(x.dataset.tab).hidden=x!==b});});
+
+// ---------- Countdown (Dec 8 2026 6:00 PM PST = 2026-12-09T02:00Z) ----------
+const DEADLINE=Date.UTC(2026,11,9,2,0,0);
+function tickCd(){const ms=DEADLINE-Date.now(),el=document.getElementById('cd');
+  if(ms<=0){el.innerHTML='Submissions <b>closed</b> - Dec 8, 6:00 PM PST';return}
+  const h=Math.floor(ms/36e5),m=Math.floor(ms%36e5/6e4),s=Math.floor(ms%6e4/1e3);
+  el.innerHTML=`Deadline in <b>${h}h ${String(m).padStart(2,'0')}m ${String(s).padStart(2,'0')}s</b> - Dec 8, 6:00 PM PST`}
+tickCd();setInterval(tickCd,1000);
+
+// ---------- Blueprint data ----------
+const BP=[
+ {id:'golf',star:true,name:'Gravitational Sacrifice Golf',tags:[['Cosmic 2D','c'],['Realtime stigmergy','o'],['One-shot','a']],
+  one:'A daily cosmic one-shot golf puzzle. Every missed shot freezes in orbit as a glowing gravity pebble, so the subreddit sculpts slingshot reefs around black holes.',
+  loop:['Feed card shows a live starfield, sacrifice count and streak','Drag anywhere to aim, release to launch','Ball bends around black hole + community pebbles toward the wormhole cup','Miss = your ball freezes as a pebble with your username; win = supernova + replay card'],
+  hooks:'Scheduler mints Day #N seed. Redis list of pebbles per day. realtime.send() pushes new pebbles to all viewers live. submitComment() posts shot seed. Streak flair.',
+  risk:'Low-Med. Clean scope. Main risk: pebble spam makes the field unplayable. Cap per-day pebbles and fade old ones.',
+  first:'Canvas 2D n-body integrator with seeded black holes + 25-30 starter "Constellation Pebbles" so a solo judge sees a working reef.',
+  kids:['Pull / Push pebble polarity toggle','Weekly "Galaxy Merge" of the best reefs','Ghost replay of the top 3 shots','Evolves into Orbital Architect (3D)'],
+  hint:'Click to aim and launch. Misses freeze as new pebbles.'},
+ {id:'law',name:'Daily Lawbreaker',tags:[['Deduction','c'],['Mutating rules','a'],['Spoiler reports','o']],
+  one:'A sterile 2D physics test chamber. 3 hidden laws of reality mutate every day. Experiment in 5-second bursts, crack the laws, and post spoiler-tagged lab reports.',
+  loop:['Place tools (bell, fan, bumper) in the chamber','Press RUN and watch a 5-second trial','Each law fires a matching badge pulse + synth motif','Guess the 3 laws in the hypothesis drawer, then solve in fewest moves'],
+  hooks:'Seeded pick of 1 Force + 1 Material + 1 Trigger law from an 18-law pool. Redis counter for community solve %. Lawbreaker flair. Spoiler-tagged report via submitComment().',
+  risk:'Medium. Law balancing: some combos can be unreadable or trivial. Need a solvability check per seed.',
+  first:'Build the law engine as pure functions over a tiny rigid-body step, with 1-to-1 diegetic tells for each law.',
+  kids:['Community "Law Wiki" built from guess stats','UGC: players author a law combo + chamber','Hard mode: 4th secret law on Sundays','Lab-report flair tiers (Intern to Einstein)'],
+  hint:'Click to launch a relic. Watch which law badge pulses.'},
+ {id:'pach',name:'3-Ball Synergy Pachinko',tags:[['Neon physics','c'],['Deckbuilder drafting','a'],['Dopamine','o']],
+  one:'A deckbuilder-style draft loop meets neon physics pachinko. A 90-second daily seeded run: draft rule-breaking modifiers between 3 balls for score explosions.',
+  loop:['Slide to aim, release to drop ball','Pegs chime on a pentatonic scale that rises with combos','Between balls, pick 1 of 3 seeded modifier cards (Mitosis, Arc Coil, Antigrav)','Land in multiplier buckets, post build + score'],
+  hooks:'Same seeded board + card offers for all Reddit. Redis zset leaderboard. Build recipe telemetry ("62% picked Mitosis first"). Build card to comments. Rank flair.',
+  risk:'Low. Safest path to AAA polish. Hold 60fps with a 40-ball cap: overflow splits turn into +MULTIPLIER bolts.',
+  first:'Peg board + circle collisions + pentatonic Web Audio + hit-stop. Then the 3-card draft screen.',
+  kids:['Weekly modifier "set rotation"','Community jackpot meter via Realtime','Ghost ball of the daily top run','UGC peg layouts as new posts'],
+  hint:'Click to drop a ball at that x. Every 5th bounce splits (Mitosis).'}
+];
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+document.getElementById('blueprints').innerHTML=BP.map((b,i)=>`
+ <div class="card" style="margin-bottom:18px"><div class="blue">
+  <div><canvas id="cv-${b.id}" width="420" height="315" aria-label="${b.name} animated sketch"></canvas><div class="hint">${b.hint}</div></div>
+  <div>
+   <h3>${i+1}. ${b.star?'<span class="a">&#9733;</span> ':''}${b.name}</h3>
+   <div style="margin-top:8px">${b.tags.map(t=>`<span class="pill ${t[1]}">${t[0]}</span>`).join('')}</div>
+   <div class="oneliner">${esc(b.one)}</div>
+   <dl class="kv">
+    <dt>Core loop</dt><dd><ol style="margin:0;padding-left:18px">${b.loop.map(l=>`<li>${esc(l)}</li>`).join('')}</ol></dd>
+    <dt>Devvit hooks</dt><dd>${esc(b.hooks)}</dd>
+    <dt>Risk</dt><dd>${esc(b.risk)}</dd>
+    <dt>First step</dt><dd>${esc(b.first)}</dd>
+    <dt>Child ideas</dt><dd>${b.kids.map(k=>`<span class="pill c" style="text-transform:none;letter-spacing:0">${esc(k)}</span>`).join('')}</dd>
+   </dl>
+  </div></div></div>`).join('');
+
+// ---------- Canvas sketches ----------
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function setup(id){const c=document.getElementById(id),x=c.getContext('2d');return{c,x,W:c.width,H:c.height}}
+function pos(e,c){const r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]}
+
+// Sketch 1: Golf
+const golf=(()=>{const s=setup('cv-golf'),{W,H}=s,bh={x:W*.48,y:H*.55},cup={x:W-55,y:70},tee={x:40,y:H-40};
+ const stars=Array.from({length:90},()=>[rnd(0,W),rnd(0,H),rnd(.3,1.4)]);
+ const peb=Array.from({length:26},()=>{const a=rnd(0,6.28),r=rnd(55,120);return{x:bh.x+Math.cos(a)*r,y:bh.y+Math.sin(a)*r*.8,u:true}});
+ let ball,trail,t0,burst=[],flash=0;
+ function launch(tx,ty){const a=tx==null?rnd(-1.2,-.5):Math.atan2(ty-tee.y,tx-tee.x),sp=tx==null?rnd(3,4.2):Math.min(5,Math.hypot(tx-tee.x,ty-tee.y)/50);
+  ball={x:tee.x,y:tee.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp};trail=[];t0=0}
+ launch();
+ s.c.onclick=e=>{const[x,y]=pos(e,s.c);launch(x,y)};
+ return t=>{const{x}=s;x.fillStyle='rgba(5,7,12,.35)';x.fillRect(0,0,W,H);
+  stars.forEach(st=>{x.fillStyle=`rgba(200,220,255,${.3+.3*Math.sin(t/600+st[0])})`;x.fillRect(st[0],st[1],st[2],st[2])});
+  const g=x.createRadialGradient(bh.x,bh.y,4,bh.x,bh.y,46);g.addColorStop(0,'#000');g.addColorStop(.45,'#000');g.addColorStop(.6,'#ff450099');g.addColorStop(1,'transparent');
+  x.fillStyle=g;x.beginPath();x.arc(bh.x,bh.y,46,0,7);x.fill();
+  x.strokeStyle='#ffb02066';x.beginPath();x.ellipse(bh.x,bh.y,30+Math.sin(t/300)*2,10,t/2000,0,7);x.stroke();
+  x.strokeStyle='#22d3ee';x.lineWidth=2;x.beginPath();x.arc(cup.x,cup.y,14,t/300,t/300+5);x.stroke();x.lineWidth=1;
+  peb.forEach(p=>{x.fillStyle=p.u?'#22d3ee':'#ffb020';x.shadowColor=x.fillStyle;x.shadowBlur=8;x.beginPath();x.arc(p.x,p.y,2.4,0,7);x.fill()});x.shadowBlur=0;
+  for(let k=0;k<2;k++){let ax=0,ay=0;const add=(px,py,m)=>{const dx=px-ball.x,dy=py-ball.y,d2=dx*dx+dy*dy+60,f=m/d2;ax+=f*dx/Math.sqrt(d2);ay+=f*dy/Math.sqrt(d2)};
+   add(bh.x,bh.y,420);peb.forEach(p=>add(p.x,p.y,6));ball.vx+=ax*.5;ball.vy+=ay*.5;ball.x+=ball.vx*.5;ball.y+=ball.vy*.5}
+  trail.push([ball.x,ball.y]);if(trail.length>60)trail.shift();t0++;
+  x.beginPath();trail.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.strokeStyle='#ff4500';x.lineWidth=2;x.stroke();x.lineWidth=1;
+  x.fillStyle='#fff';x.beginPath();x.arc(ball.x,ball.y,3.5,0,7);x.fill();
+  if(Math.hypot(ball.x-cup.x,ball.y-cup.y)<16){burst=Array.from({length:40},()=>({x:cup.x,y:cup.y,vx:rnd(-3,3),vy:rnd(-3,3),l:40}));flash=20;launch()}
+  else if(Math.hypot(ball.x-bh.x,ball.y-bh.y)<12||ball.x<-20||ball.x>W+20||ball.y<-20||ball.y>H+20||t0>420){
+   if(ball.x>0&&ball.x<W&&ball.y>0&&ball.y<H&&Math.hypot(ball.x-bh.x,ball.y-bh.y)>20){peb.push({x:ball.x,y:ball.y});if(peb.length>60)peb.splice(26,1)}launch()}
+  burst=burst.filter(p=>(p.x+=p.vx,p.y+=p.vy,p.l--)>0);burst.forEach(p=>{x.fillStyle=`rgba(255,176,32,${p.l/40})`;x.fillRect(p.x,p.y,3,3)});
+  x.fillStyle='#e6e9f2';x.font='600 12px ui-monospace,monospace';x.fillText(`DAY #42   PEBBLES: ${peb.length}`,12,20);
+  if(flash>0){x.fillStyle='#ffb020';x.font='800 20px system-ui';x.fillText('HOLE IN 1!',W/2-50,H/2-70);flash--}
+  x.fillStyle='#34d399';x.fillText('TEE',tee.x-12,tee.y+22);x.fillStyle='#22d3ee';x.fillText('CUP',cup.x-12,cup.y+30)}})();
+
+// Sketch 2: Lawbreaker
+const law=(()=>{const s=setup('cv-law'),{W,H}=s,red={x:W*.45,y:H*.42,w:60,h:34},goal={x:W-70,y:H-40,w:56};
+ const L=[{n:'UP-IS-DOWN on even sec',c:'#22d3ee',p:0},{n:'RED BLOCK TELEPORTS',c:'#ff4500',p:0},{n:'3RD BOUNCE REVERSES',c:'#ffb020',p:0}];
+ let balls=[],cracked=0,spawnT=0;
+ const spawn=(vx)=>balls.push({x:50,y:90,vx:vx??rnd(1.5,3),vy:0,b:0,life:300});
+ s.c.onclick=e=>{const[px]=pos(e,s.c);spawn(1+px/W*3)};
+ return t=>{const{x}=s;x.fillStyle='#0a0e15';x.fillRect(0,0,W,H);
+  x.strokeStyle='#ffffff08';for(let i=0;i<W;i+=20){x.beginPath();x.moveTo(i,0);x.lineTo(i,H);x.stroke()}for(let j=0;j<H;j+=20){x.beginPath();x.moveTo(0,j);x.lineTo(W,j);x.stroke()}
+  const flip=Math.floor(t/1000)%2===0;
+  L.forEach((l,i)=>{const bx=10+i*(W-20)/3,bw=(W-20)/3-8;x.fillStyle=l.p>0?l.c+'33':'#151a26';x.strokeStyle=l.p>0?l.c:'#2c3448';x.lineWidth=l.p>0?2:1;
+   x.fillRect(bx,8,bw,26);x.strokeRect(bx,8,bw,26);x.fillStyle=l.p>0?l.c:'#8b93a7';x.font='700 9.5px ui-monospace,monospace';x.fillText(`LAW ${i+1}: ${l.p>0||i<cracked?l.n:'██████'}`,bx+6,25);l.p=Math.max(0,l.p-1)});x.lineWidth=1;
+  if(flip&&balls.length)L[0].p=Math.max(L[0].p,3);
+  x.fillStyle=L[1].p>0?'#ff6a33':'#d63a00';x.fillRect(red.x,red.y,red.w,red.h);x.fillStyle='#fff';x.font='700 10px system-ui';x.fillText('RED',red.x+19,red.y+21);
+  x.fillStyle='#34d399';x.fillRect(goal.x,goal.y,goal.w,6);x.fillText('GOAL',goal.x+12,goal.y-6);
+  x.fillStyle='#8b93a7';x.fillRect(0,H-10,W,10);x.fillStyle='#a78bfa';x.beginPath();x.arc(50,90,9,0,7);x.fill();
+  if(++spawnT>110){spawn();spawnT=0}
+  balls.forEach(b=>{b.vy+=flip?-.14:.18;b.x+=b.vx;b.y+=b.vy;b.life--;
+   if(b.y>H-16){b.y=H-16;b.vy*=-.75;b.b++;if(b.b%3===0){b.vx*=-1;L[2].p=30}}
+   if(b.y<44){b.y=44;b.vy*=-.6}
+   if(b.x<6||b.x>W-6){b.vx*=-1;b.x=Math.max(6,Math.min(W-6,b.x))}
+   if(b.x>red.x&&b.x<red.x+red.w&&b.y>red.y&&b.y<red.y+red.h){b.x=goal.x+rnd(0,goal.w);b.y=goal.y-60;b.vy=0;L[1].p=30}
+   if(b.x>goal.x&&b.x<goal.x+goal.w&&Math.abs(b.y-goal.y)<8){b.life=0;cracked=Math.min(3,cracked+1)}
+   x.fillStyle='#c4b5fd';x.shadowColor='#a78bfa';x.shadowBlur=10;x.beginPath();x.arc(b.x,b.y,6,0,7);x.fill();x.shadowBlur=0});
+  balls=balls.filter(b=>b.life>0);
+  x.fillStyle='#e6e9f2';x.font='600 12px ui-monospace,monospace';x.fillText(`CRACKED ${cracked}/3   GRAVITY ${flip?'↑':'↓'}`,12,H-20);if(cracked===3&&t%4000<60)cracked=0}})();
+
+// Sketch 3: Pachinko
+const pach=(()=>{const s=setup('cv-pach'),{W,H}=s,pegs=[],mult=[2,5,10,5,2],bw=W/5;let balls=[],pops=[],score=0,dropT=0,shake=0,ac;
+ for(let r=0;r<7;r++)for(let c=0;c<(r%2?8:9);c++)pegs.push({x:(r%2?bw/2*.9:20)+c*(W-40)/8,y:60+r*30,g:(r*7+c)%9===0,h:0});
+ const tone=(i)=>{try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain(),pen=[0,2,4,7,9];o.frequency.value=330*Math.pow(2,(pen[i%5]+12*Math.floor(i/5%3))/12);g.gain.setValueAtTime(.04,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.2);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.2)}catch(e){}};
+ let userTouched=false;
+ const drop=(px,b=0)=>{if(balls.length<40)balls.push({x:px+rnd(-2,2),y:22,vx:rnd(-.4,.4),vy:0,b,combo:0})};
+ s.c.onclick=e=>{userTouched=true;drop(pos(e,s.c)[0])};
+ return t=>{const{x}=s;x.save();if(shake>0){x.translate(rnd(-shake,shake),rnd(-shake,shake));shake*=.85;if(shake<.3)shake=0}
+  x.fillStyle='#07050f';x.fillRect(-10,-10,W+20,H+20);
+  if(++dropT>90){drop(W/2+Math.sin(t/900)*W*.3);dropT=0}
+  pegs.forEach(p=>{x.fillStyle=p.g?'#ffb020':p.h>0?'#22d3ee':'#3b4260';x.shadowColor=x.fillStyle;x.shadowBlur=p.h>0||p.g?10:0;x.beginPath();x.arc(p.x,p.y,p.h>0?5:4,0,7);x.fill();p.h--});x.shadowBlur=0;
+  mult.forEach((m,i)=>{x.fillStyle=m===10?'#ff450055':'#151a26';x.fillRect(i*bw+2,H-34,bw-4,32);x.fillStyle=m===10?'#ff4500':'#8b93a7';x.font='800 14px ui-monospace,monospace';x.fillText(m+'x',i*bw+bw/2-10,H-13)});
+  const born=[];
+  balls.forEach(b=>{b.vy+=.15;b.x+=b.vx;b.y+=b.vy;if(b.x<5||b.x>W-5){b.vx*=-.8;b.x=Math.max(5,Math.min(W-5,b.x))}
+   pegs.forEach(p=>{const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy);if(d<9&&d>0){const nx=dx/d,ny=dy/d,dot=b.vx*nx+b.vy*ny;if(dot<0){b.vx-=1.6*dot*nx;b.vy-=1.6*dot*ny;b.vx+=rnd(-.2,.2)}b.x=p.x+nx*9;b.y=p.y+ny*9;
+    if(p.h<0){p.h=12;b.b++;b.combo++;score+=100*b.combo;userTouched&&tone(b.combo);if(p.g){b.vy-=3;pops.push({x:p.x,y:p.y,s:'ANTIGRAV',l:40,c:'#ffb020'})}
+     if(b.b%5===0){if(balls.length+born.length<40)born.push({x:b.x,y:b.y,vx:-b.vx,vy:b.vy,b:b.b,combo:b.combo});else{score+=5000;pops.push({x:b.x,y:b.y,s:'+MULT',l:40,c:'#22d3ee'})}}}}});
+   if(b.y>H-30){const m=mult[Math.min(4,Math.floor(b.x/bw))],v=1000*b.combo*m;score+=v;pops.push({x:b.x,y:H-50,s:`+${v.toLocaleString()}`,l:45,c:m===10?'#ff4500':'#e6e9f2'});if(m===10)shake=6;b.dead=1}});
+  balls=balls.filter(b=>!b.dead).concat(born);
+  balls.forEach(b=>{x.fillStyle='#fff';x.shadowColor='#ff4500';x.shadowBlur=12;x.beginPath();x.arc(b.x,b.y,4.5,0,7);x.fill()});x.shadowBlur=0;
+  pops=pops.filter(p=>p.l-->0);pops.forEach(p=>{x.globalAlpha=p.l/45;x.fillStyle=p.c;x.font='800 13px system-ui';x.fillText(p.s,p.x-20,p.y-(45-p.l)*.8)});x.globalAlpha=1;
+  x.restore();x.fillStyle='#e6e9f2';x.font='600 12px ui-monospace,monospace';x.fillText(`SCORE ${score.toLocaleString()}   BALLS ${balls.length}/40`,10,16);x.fillStyle='#a78bfa';x.fillText('MITOSIS + ARC + ANTIGRAV',W-190,16)}})();
+
+const sketches=[golf,law,pach];
+(function loop(t){if(!document.getElementById('adhd').hidden)sketches.forEach(f=>f(t));requestAnimationFrame(loop)})(0);
+
+// ---------- Ambitious concepts ----------
+const ART={
+ orbital:`<svg viewBox="0 0 400 200"><defs><radialGradient id="pl" cx=".35" cy=".35"><stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#1e3a8a"/></radialGradient></defs><rect width="400" height="200" fill="#070a16"/>${Array.from({length:40},(_,i)=>`<circle cx="${(i*97)%400}" cy="${(i*53)%200}" r="${i%3?.7:1.3}" fill="#cbd5e1" opacity=".6"/>`).join('')}<ellipse cx="200" cy="105" rx="130" ry="30" fill="none" stroke="#ffb020" stroke-width="2" stroke-dasharray="6 5" opacity=".7"/><circle cx="200" cy="100" r="48" fill="url(#pl)"/><path d="M165 85q15-12 30-3t25-5" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".55" fill="none"/><ellipse cx="200" cy="105" rx="130" ry="30" fill="none" stroke="#ffb020" stroke-width="2" stroke-dasharray="190 400" stroke-dashoffset="-200"/><circle cx="72" cy="110" r="14" fill="#a3a3a3"/><circle cx="330" cy="95" r="11" fill="#d4d4d4"/><g transform="translate(300 128) rotate(-25)"><rect x="-10" y="-4" width="20" height="8" rx="4" fill="#ff4500"/><path d="M-10 0l-10-4v8z" fill="#ffb020"/></g><g fill="#22d3ee">${[[120,60],[270,150],[110,150],[290,50]].map(p=>`<rect x="${p[0]}" y="${p[1]}" width="5" height="5" transform="rotate(30 ${p[0]} ${p[1]})"/>`).join('')}</g><text x="14" y="188" fill="#8b93a7" font-family="ui-monospace,monospace" font-size="11">DEBRIS LAYER: 312 failed launches</text></svg>`,
+ spire:`<svg viewBox="0 0 400 200"><rect width="400" height="200" fill="#120a1c"/><g stroke="#0006">${[0,1,2,3,4].map(i=>{const y=170-i*30,w=130-i*14;return `<path d="M${200-w} ${y}L200 ${y-w/2.4}L${200+w} ${y}L200 ${y+w/2.4}z" fill="${['#3b2a55','#46306a','#523a7a','#5f448c','#6d4fa0'][i]}"/>`}).join('')}</g><g transform="translate(150 140)"><rect x="-8" y="-20" width="16" height="22" rx="6" fill="#9ca3af"/><text x="-4" y="-5" font-size="10" fill="#1f2937" font-weight="700">+</text></g><circle cx="150" cy="113" r="16" fill="#ffb020" opacity=".18"/><g transform="translate(218 90)"><rect x="-9" y="-14" width="18" height="18" rx="4" fill="#ff4500"/><circle cx="-3" cy="-7" r="2" fill="#fff"/><circle cx="4" cy="-7" r="2" fill="#fff"/><path d="M9 -10l14 -10" stroke="#e5e7eb" stroke-width="3"/></g><g transform="translate(250 70)" opacity=".35"><rect x="-9" y="-14" width="18" height="18" rx="4" fill="#22d3ee"/></g><rect x="186" y="10" width="28" height="22" rx="3" fill="#ffb020"/><text x="14" y="30" fill="#ffb020" font-family="ui-monospace,monospace" font-size="11">FLOOR 3/5</text><text x="14" y="188" fill="#8b93a7" font-family="ui-monospace,monospace" font-size="11">u/nova: "Trusted the mimic chest"</text></svg>`,
+ terra:`<svg viewBox="0 0 400 200"><defs><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e7490"/><stop offset="1" stop-color="#083344"/></linearGradient></defs><rect width="400" height="200" fill="#0b1220"/><rect y="120" width="400" height="80" fill="url(#sea)"/><path d="M0 125q25-8 50 0t50 0t50 0t50 0t50 0t50 0t50 0t50 0" stroke="#67e8f9" stroke-width="2" fill="none" opacity=".6"/>${[[140,118],[170,104],[200,118],[230,104],[260,118],[185,90],[215,90]].map(([x,y],i)=>`<path d="M${x-15} ${y}l15-9 15 9v12l-15 9-15-9z" fill="${i===5?'#a16207':i%2?'#4d7c0f':'#65a30d'}" stroke="#1a2e05"/>`).join('')}<path d="M245 88l20-38 20 38z" fill="#57534e"/><path d="M258 62q7-14 14 0" fill="#f97316"/><path d="M265 52q-6-18 6-30" stroke="#ef4444" stroke-width="3" fill="none" opacity=".7"/><path d="M265 80q-20 20-50 35" stroke="#f97316" stroke-width="4" fill="none" stroke-linecap="round"/><g fill="#fde68a">${[[165,98],[205,112],[232,98]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="4"/><circle cx="${x-1.5}" cy="${y-1}" r="1" fill="#111"/><circle cx="${x+1.5}" cy="${y-1}" r="1" fill="#111"/>`).join('')}</g><path d="M30 60q40-30 80 0" stroke="#22d3ee" stroke-width="3" fill="none"/><path d="M20 80q40-30 80 0" stroke="#22d3ee" stroke-width="3" fill="none" opacity=".5"/><text x="14" y="188" fill="#e6e9f2" font-family="ui-monospace,monospace" font-size="11">DAY 42: TWIN TSUNAMI + LAVA SURGE   MOVES 6</text></svg>`,
+ clock:`<svg viewBox="0 0 400 200"><rect width="400" height="200" fill="#1c140c"/><rect y="150" width="400" height="50" fill="#3f2a17"/><path d="M0 150h400" stroke="#ffb020" opacity=".3"/><rect x="20" y="118" width="54" height="32" fill="#d6c7a8"/><text x="26" y="138" font-size="10" font-family="ui-monospace" fill="#3f2a17">INBOX</text><rect x="320" y="118" width="60" height="32" fill="#d6c7a8"/><text x="326" y="138" font-size="10" font-family="ui-monospace" fill="#3f2a17">OUTBOX</text><path d="M100 150l8-14 8 14 8-14 8 14" stroke="#9ca3af" stroke-width="3" fill="none"/><rect x="96" y="132" width="40" height="5" fill="#ff4500"/><path d="M190 150l40-26 40 26" stroke="#a16207" stroke-width="5" fill="none"/><circle cx="230" cy="122" r="5" fill="#ffb020"/><g transform="translate(270 50)"><circle r="18" fill="none" stroke="#22d3ee" stroke-width="2"/><path d="M-18 0h36M0-18v36" stroke="#22d3ee" stroke-width="2"/></g><path d="M118 125q60-110 140-70" stroke="#ffb020" stroke-width="2" stroke-dasharray="4 5" fill="none"/><g transform="translate(200 52) rotate(-20)"><ellipse rx="14" ry="12" fill="#f5f5f4"/><circle cx="-5" cy="-1" r="3" fill="#ff4500"/><circle cx="5" cy="-1" r="3" fill="#ff4500"/><path d="M0 -12q4 -14 12 -16" stroke="#f5f5f4" stroke-width="2" fill="none"/><circle cx="12" cy="-28" r="3" fill="#ff4500"/></g><text x="14" y="188" fill="#ffb020" font-family="ui-monospace,monospace" font-size="11">STYLE: 2 flips, 3.1s air   PARTS 4/6</text></svg>`};
+const AMB=[
+ {k:'orbital',n:'Orbital Architect',sub:'Procedural 3D cozy solar diorama + UGC',mix:'BridgeDit! 3D diorama polish + Gravitational Sacrifice Golf stigmergy',
+  pitch:'A rotating low-poly planetoid (toon light, soft bloom, clouds) spawns daily. Snap orbital rings, gravity slings, solar sails and bounce moons within a budget so a tiny mail rocket gets from Moon A to Moon B through a meteor shower.',
+  align:'Hits the BridgeDit! winning DNA: cozy 3D + budget + physics sim + UGC. Zero-asset procedural Three.js geometry.',
+  sp:['Real 3D orbit camera in the feed','Failed launches orbit as live space junk (Redis + Realtime)','3D course editor publishes new posts via submitCustomPost()']},
+ {k:'spire',n:'The Daily Spire',sub:'3D isometric micro-roguelike + Reddit tombstones',mix:'Sword & Supper RPG loop + daily seed + async bloodstains',
+  pitch:'A 3-minute, 5-floor seeded isometric dungeon with an expressive geometric hero and squash-and-stretch combat. Everyone gets the same floors, monsters and 3-card relic drafts.',
+  align:'RPGs (Sword & Supper) retain well on Reddit. No one has shipped a polished 3-minute seeded 3D iso roguelike with social tombstones.',
+  sp:['Deaths on floors 3-4 leave Redis tombstones with username, epitaph and 1 lootable relic','Rival ghosts of the top 3 runs on the boss floor','Daily class flair + tactical summary to comments']},
+ {k:'terra',n:'Terraform 60',sub:'Living 3D voxel island vs daily catastrophe',mix:'Cozy toy-world + simulation spectacle + zero language barrier',
+  pitch:'A procedural hex island with waves, swaying trees and wide-eyed critters. A daily disaster is forecast. Use 6 terraform moves (raise cliff, carve trench, ice wall, windbreak, bridge), then TRIGGER STORM for a 15-second sim.',
+  align:'Zero text barrier for a global audience. Maximum Delightful UX and Polish wow. Weather + island seeds give natural daily variety.',
+  sp:['Feed card island bobs with rain and volcano particles','Survival heatmap overlay from Redis: what 80% of players raised','Comedy payoff clips: critters launched or cheering']},
+ {k:'clock',n:'Clockwork Courier',sub:'Tactile 2.5D contraption builder + mascot',mix:'krawlings charm + BridgeDit! contraption loop + replay seeds',
+  pitch:'A daily Rube Goldberg delivery puzzle. Escort a clumsy paper-craft Snoo-bot with eye-tracking and floppy spring antennae from Inbox to Outbox. Snap 4-6 parts, hit SEND IT, watch physics unfold.',
+  align:'Expressive personality (krawlings) + "watch it unfold" spectacle (BridgeDit!) + comment-ready artifacts.',
+  sp:['Two leaderboards: Minimalist (fewest parts) and Style (airtime + flips)','Deterministic replay codes in comments open in-app','UGC level maker: verify solvable, publish as new post']}];
+document.getElementById('concepts').innerHTML=AMB.map(a=>`<div class="card"><div class="art">${ART[a.k]}</div>
+ <h3>${a.n}</h3><div class="tag" style="margin:2px 0 8px">${a.sub}</div><span class="pill a" style="text-transform:none;letter-spacing:0">${esc(a.mix)}</span>
+ <p>${esc(a.pitch)}</p>
+ <dl class="kv"><dt>Dossier fit</dt><dd>${esc(a.align)}</dd><dt>Superpowers</dt><dd><ul style="margin:0">${a.sp.map(s=>`<li>${esc(s)}</li>`).join('')}</ul></dd></dl></div>`).join('');
+
+// ---------- Decision matrix ----------
+const RISK=['Low','Low-Med','Medium','Med-High','High'];
+const MX=[
+ ['Gravitational Sacrifice Golf','ADHD',9,10,9,1,'Best originality-to-risk ratio'],
+ ['Daily Lawbreaker','ADHD',8,9,10,2,'Comments become a science lab'],
+ ['3-Ball Synergy Pachinko','ADHD',9,8,10,0,'Guaranteed 60fps dopamine, no cold start'],
+ ['Orbital Architect (3D)','Ambitious',10,10,9,4,'True BridgeDit! successor + UGC'],
+ ['The Daily Spire (3D Iso)','Ambitious',10,10,10,4,'Breakout daily RPG with tombstones'],
+ ['Terraform 60 (3D Voxel)','Ambitious',10,8,9,4,'Feed-stopping spectacle, no text needed'],
+ ['Clockwork Courier (2.5D)','Ambitious',9,9,9,3,'Max charm and viral replays']
+].map(r=>({name:r[0],kind:r[1],wow:r[2],depth:r[3],replay:r[4],risk:r[5],why:r[6],fit:r[2]+r[3]+r[4]-Math.round(r[5]*.75)}));
+const bar=v=>`<div class="bar"><i style="width:${v*6}px"></i><span class="n">${v}</span></div>`;
+function renderMx(k,dir){const rows=[...MX].sort((a,b)=>(typeof a[k]==='string'?a[k].localeCompare(b[k]):a[k]-b[k])*(dir==='asc'?1:-1));
+ document.querySelector('#mx tbody').innerHTML=rows.map(r=>`<tr><td><b>${r.name}</b><div class="tag">${r.kind} - ${r.why}</div></td><td>${bar(r.wow)}</td><td>${bar(r.depth)}</td><td>${bar(r.replay)}</td><td><span class="risk rk${Math.min(4,Math.ceil(r.risk*.75)+1)}">${RISK[r.risk]}</span></td><td class="n"><b class="a">${r.fit}</b></td></tr>`).join('')}
+document.querySelectorAll('#mx th').forEach(th=>th.onclick=()=>{const d=th.dataset.dir==='desc'?'asc':'desc';document.querySelectorAll('#mx th').forEach(h=>delete h.dataset.dir);th.dataset.dir=d;renderMx(th.dataset.k,d)});
+renderMx('fit','desc');
+</script>
+</body>
+</html>

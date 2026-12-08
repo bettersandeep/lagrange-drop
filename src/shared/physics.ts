@@ -1,0 +1,214 @@
+import {
+  PART_COSTS,
+  type Circle,
+  type Level,
+  type Outcome,
+  type Part,
+  type ScoreBreakdown,
+  type SimEvent,
+  type SimResult,
+  type Vec2,
+} from './types';
+
+export const HZ = 120;
+export const DT = 1 / HZ;
+export const MAX_SPEED = 30; // 0.25 u/step, below the smallest collider radius, so no tunneling
+export const ROT_STEPS = 24;
+
+export const RING_HALF_WIDTH = 0.9;
+export const RING_BOOST = 3;
+export const SAIL_HALF_LENGTH = 1.1;
+export const GATE_COOLDOWN_STEPS = 30;
+export const BUOY_STRENGTH = 25;
+export const REPULSOR_STRENGTH = 30;
+export const FIELD_RADIUS = 5;
+export const DEBRIS_RADIUS = 0.4;
+export const DEBRIS_RESTITUTION = 0.9;
+export const PREVIEW_SECONDS = 2.5;
+/** Asteroid `mu` = radius^2 * scale (mass grows with the rock's size). */
+export const ASTEROID_GRAVITY_SCALE = 10;
+/** Plummer softening (squared): keeps the pull finite and smooth on grazing passes. */
+export const ASTEROID_SOFTENING2 = 0.04;
+
+export const asteroidMu = (a: Circle) => a.radius * a.radius * ASTEROID_GRAVITY_SCALE;
+
+// Directions come from exact sqrt constants, not Math.sin/cos, whose results may differ across JS
+// engines. This keeps client and server simulations bit-identical.
+const S2 = Math.sqrt(2);
+const S6 = Math.sqrt(6);
+const Q = [1, (S6 + S2) / 4, Math.sqrt(3) / 2, S2 / 2, 0.5, (S6 - S2) / 4, 0];
+
+/** Unit vector for a rotation step of 15 degrees. Step 0 = +X, step 6 = +Z. */
+export function dir(rot: number): Vec2 {
+  const r = ((Math.round(rot) % ROT_STEPS) + ROT_STEPS) % ROT_STEPS;
+  const k = r % 6;
+  const c = Q[k]!;
+  const s = Q[6 - k]!;
+  switch (Math.floor(r / 6)) {
+    case 0:
+      return { x: c, z: s };
+    case 1:
+      return { x: -s, z: c };
+    case 2:
+      return { x: -c, z: -s };
+    default:
+      return { x: s, z: -c };
+  }
+}
+
+// `**` may be approximated per engine; plain multiplication is exact IEEE.
+const dist2 = (x: number, z: number, p: Vec2) => (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z);
+
+export const partsCost = (parts: readonly Part[]) =>
+  parts.reduce((sum, p) => sum + PART_COSTS[p.kind], 0);
+
+export interface SimOptions {
+  maxTime?: number;
+  sampleEvery?: number;
+}
+
+export function simulate(level: Level, parts: readonly Part[], opts: SimOptions = {}): SimResult {
+  const maxSteps = Math.round((opts.maxTime ?? level.maxTime) * HZ);
+  const every = opts.sampleEvery ?? 1;
+  const { mu, radius: planetR } = level.planet;
+  const { station, asteroids, debris, bounds } = level;
+  const wells = asteroids.map((a) => ({ x: a.x, z: a.z, mu: asteroidMu(a) }));
+  const fields = parts.filter((p) => p.kind === 'buoy' || p.kind === 'repulsor');
+  const gates = parts
+    .filter((p) => p.kind === 'ring' || p.kind === 'sail')
+    .map((p) => ({ p, d: dir(p.rot), last: -Infinity }));
+
+  const ld = dir(level.launch.rot);
+  let x = level.launch.x;
+  let z = level.launch.z;
+  let vx = ld.x * level.launch.speed;
+  let vz = ld.z * level.launch.speed;
+
+  const path = [x, z];
+  const events: SimEvent[] = [];
+  let bounces = 0;
+  let outcome: Outcome = 'timeout';
+  let step = 0;
+  const end = (type: Outcome) => {
+    outcome = type;
+    if (type !== 'timeout') events.push({ step, type, x, z });
+  };
+
+  while (step < maxSteps) {
+    step++;
+
+    // Forces: planet gravity, softened asteroid gravity, and clamped, fading buoy/repulsor fields.
+    const r2 = x * x + z * z;
+    const g = mu / (r2 * Math.sqrt(r2));
+    let ax = -x * g;
+    let az = -z * g;
+    for (const w of wells) {
+      const dx = w.x - x;
+      const dz = w.z - z;
+      const d2 = dx * dx + dz * dz + ASTEROID_SOFTENING2;
+      const k = w.mu / (d2 * Math.sqrt(d2));
+      ax += dx * k;
+      az += dz * k;
+    }
+    for (const f of fields) {
+      const dx = f.x - x;
+      const dz = f.z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= FIELD_RADIUS * FIELD_RADIUS || d2 < 1e-9) continue;
+      const fade = 1 - d2 / (FIELD_RADIUS * FIELD_RADIUS);
+      const strength = f.kind === 'buoy' ? BUOY_STRENGTH : -REPULSOR_STRENGTH;
+      const k = (strength * fade * fade) / ((d2 + 1) * Math.sqrt(d2));
+      ax += dx * k;
+      az += dz * k;
+    }
+
+    // Semi-implicit Euler.
+    vx += ax * DT;
+    vz += az * DT;
+    const s2 = vx * vx + vz * vz;
+    if (s2 > MAX_SPEED * MAX_SPEED) {
+      const k = MAX_SPEED / Math.sqrt(s2);
+      vx *= k;
+      vz *= k;
+    }
+    const px = x;
+    const pz = z;
+    x += vx * DT;
+    z += vz * DT;
+
+    // Gates: crossing the line through the part, perpendicular to its facing, within its span.
+    for (const gate of gates) {
+      const { p, d } = gate;
+      const s0 = (px - p.x) * d.x + (pz - p.z) * d.z;
+      const s1 = (x - p.x) * d.x + (z - p.z) * d.z;
+      if ((s0 < 0) === (s1 < 0) || step - gate.last < GATE_COOLDOWN_STEPS) continue;
+      const t = s0 / (s0 - s1);
+      const lateral = (px + (x - px) * t - p.x) * -d.z + (pz + (z - pz) * t - p.z) * d.x;
+      if (p.kind === 'ring') {
+        if (Math.abs(lateral) > RING_HALF_WIDTH) continue;
+        const sp = Math.min(Math.sqrt(vx * vx + vz * vz) + RING_BOOST, MAX_SPEED);
+        vx = d.x * sp;
+        vz = d.z * sp;
+      } else {
+        if (Math.abs(lateral) > SAIL_HALF_LENGTH) continue;
+        const vn = vx * d.x + vz * d.z;
+        vx -= 2 * vn * d.x;
+        vz -= 2 * vn * d.z;
+        x = px;
+        z = pz;
+      }
+      gate.last = step;
+      events.push({ step, type: p.kind === 'ring' ? 'ring' : 'sail', ref: p.id, x, z });
+    }
+
+    // Community debris: elastic-ish bounce.
+    for (const b of debris) {
+      const dx = x - b.x;
+      const dz = z - b.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= DEBRIS_RADIUS * DEBRIS_RADIUS || d2 < 1e-12) continue;
+      const dist = Math.sqrt(d2);
+      const nx = dx / dist;
+      const nz = dz / dist;
+      const vn = vx * nx + vz * nz;
+      if (vn >= 0) continue;
+      vx -= (1 + DEBRIS_RESTITUTION) * vn * nx;
+      vz -= (1 + DEBRIS_RESTITUTION) * vn * nz;
+      x = b.x + nx * DEBRIS_RADIUS;
+      z = b.z + nz * DEBRIS_RADIUS;
+      bounces++;
+      events.push({ step, type: 'debris', ref: b.id, x, z });
+    }
+
+    const r = Math.sqrt(x * x + z * z);
+    if (r < planetR || asteroids.some((a) => dist2(x, z, a) < a.radius * a.radius)) {
+      end('crashed');
+    } else if (dist2(x, z, station) < station.radius * station.radius) {
+      end('delivered');
+    } else if (r > bounds) {
+      end('escaped');
+    }
+
+    if (outcome !== 'timeout' || step % every === 0 || step === maxSteps) path.push(x, z);
+    if (outcome !== 'timeout') break;
+  }
+  if (outcome === 'timeout') end('timeout');
+
+  return { outcome, steps: step, time: step * DT, path, events, bounces, end: { x, z } };
+}
+
+/** Short dotted-line preview shown while building. */
+export const previewTrajectory = (level: Level, parts: readonly Part[]) =>
+  simulate(level, parts, { maxTime: PREVIEW_SECONDS, sampleEvery: 3 });
+
+export function scoreRun(level: Level, parts: readonly Part[], result: SimResult): ScoreBreakdown {
+  const cost = partsCost(parts);
+  if (result.outcome !== 'delivered' || cost > level.budget) {
+    return { base: 0, budgetSaved: 0, speed: 0, style: 0, total: 0, underPar: false };
+  }
+  const base = 500;
+  const budgetSaved = (level.budget - cost) * 10;
+  const speed = Math.max(0, Math.round((level.maxTime - result.time) * 20));
+  const style = new Set(parts.map((p) => p.kind)).size * 25 + result.bounces * 40;
+  return { base, budgetSaved, speed, style, total: base + budgetSaved + speed + style, underPar: cost <= level.par };
+}

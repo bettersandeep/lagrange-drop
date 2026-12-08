@@ -1,0 +1,397 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { partsCost, scoreRun } from '../shared/physics';
+import type {
+  CommunityDebris,
+  InitResponse,
+  Level,
+  Outcome,
+  Part,
+  PartKind,
+  ScoreBreakdown,
+  ScoreResponse,
+  SimResult,
+} from '../shared/types';
+import * as api from './api';
+import { isMusicEnabled, isMuted, setMusicEnabled, toggleMute, unlockAudio } from './audio/synth';
+import { FeedSplash } from './components/FeedSplash';
+import { GameHUD, PART_INFO, type Phase } from './components/GameHUD';
+import { TUTORIAL_KEY, TutorialModal } from './components/TutorialModal';
+import { UgcEditor } from './components/UgcEditor';
+import { LeaderboardTable, WinModal } from './components/WinModal';
+import { OrbitalScene, type DebrisHover } from './scene/OrbitalScene';
+
+interface Win {
+  cost: number;
+  time: number;
+  breakdown: ScoreBreakdown;
+  response: ScoreResponse | null;
+  error: string | null;
+}
+
+interface Ugc {
+  level: Level;
+  /** Parts of the last delivered test flight. Any edit clears it. */
+  proof: Part[] | null;
+  /** Daily build to restore on exit. */
+  saved: Part[];
+}
+
+interface Handlers {
+  partsChange: (parts: Part[]) => void;
+  simEnd: (r: SimResult) => void;
+  levelEdit: (level: Level) => void;
+  key: (e: KeyboardEvent) => void;
+}
+
+const KINDS = Object.keys(PART_INFO) as PartKind[];
+
+const OUTCOME_MSG: Record<Exclude<Outcome, 'delivered'>, string> = {
+  crashed: 'Crashed. Adjust your parts and try again.',
+  escaped: 'Lost to deep space. Try a different angle.',
+  timeout: 'Out of time. Find a faster route.',
+};
+
+/** Storage can throw inside sandboxed webviews; the tutorial then just shows every session. */
+const seenTutorial = () => {
+  try {
+    return localStorage.getItem(TUTORIAL_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+const addUnique = (list: CommunityDebris[], d: CommunityDebris) => (list.some((x) => x.id === d.id) ? list : [...list, d]);
+
+export function App() {
+  const host = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<OrbitalScene | null>(null);
+  const handlers = useRef<Handlers | null>(null);
+
+  const [init, setInit] = useState<InitResponse | null>(null);
+  const [splash, setSplash] = useState(true);
+  const [phase, setPhase] = useState<Phase>('build');
+  const [parts, setParts] = useState<Part[]>([]);
+  const [selected, setSelected] = useState<Part | null>(null);
+  const [tool, setTool] = useState<PartKind | null>(null);
+  const [community, setCommunity] = useState<CommunityDebris[]>([]);
+  const [showDebris, setShowDebris] = useState(true);
+  const [muted, setMutedState] = useState(isMuted);
+  const [music, setMusic] = useState(isMusicEnabled);
+  const [hover, setHover] = useState<DebrisHover | null>(null);
+  const [placedOnce, setPlacedOnce] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [win, setWin] = useState<Win | null>(null);
+  const [board, setBoard] = useState(false);
+  const [ugc, setUgc] = useState<Ugc | null>(null);
+  const [tutorial, setTutorial] = useState(false);
+
+  // The scene lives outside React: created once, never re-rendered. Its callbacks go through
+  // `handlers`, which always points at the latest render's closures.
+  useEffect(() => {
+    unlockAudio();
+    const scene = new OrbitalScene(host.current!, {
+      onPartsChange: (p) => handlers.current?.partsChange(p),
+      onSelectPart: setSelected,
+      onHoverDebris: setHover,
+      onSimEnd: (r) => handlers.current?.simEnd(r),
+      onLevelEdit: (l) => handlers.current?.levelEdit(l),
+    });
+    sceneRef.current = scene;
+    scene.setSplashMode(true);
+
+    let alive = true;
+    let unsubscribe: () => void = () => {};
+    void api.init().then((data) => {
+      if (!alive) return;
+      scene.loadLevel(data.level);
+      setInit(data);
+      setCommunity(data.debris);
+      setSplash(!api.isExpanded());
+      unsubscribe = api.subscribeDebris(data.scope, (d) => setCommunity((c) => addUnique(c, d)));
+    });
+
+    const onKey = (e: KeyboardEvent) => handlers.current?.key(e);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      alive = false;
+      unsubscribe();
+      window.removeEventListener('keydown', onKey);
+      scene.dispose();
+      sceneRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => sceneRef.current?.setSplashMode(splash), [splash]);
+
+  useEffect(() => {
+    if (init && !splash && !seenTutorial()) setTutorial(true);
+  }, [init, splash]);
+
+  const closeTutorial = () => {
+    setTutorial(false);
+    try {
+      localStorage.setItem(TUTORIAL_KEY, '1');
+    } catch {
+      // See seenTutorial.
+    }
+  };
+
+  // Starter debris belongs to the level and always flies; the toggle only hides community debris.
+  // This keeps the client flight identical to one of the server's two replay candidates.
+  const inUgc = ugc !== null;
+  useEffect(() => {
+    if (!init || inUgc) return;
+    sceneRef.current?.setDebris(showDebris ? [...init.level.debris, ...community] : init.level.debris);
+  }, [init?.level, community, showDebris, inUgc]);
+
+  const scene = () => sceneRef.current!;
+
+  const pickTool = (k: PartKind | null) => {
+    setTool(k);
+    scene().setActiveTool(k);
+  };
+
+  const loadInto = (level: Level, keep: Part[]) => {
+    const s = scene();
+    s.loadLevel(level);
+    s.setParts(keep);
+    setParts(keep);
+    setSelected(null);
+    setPhase('build');
+    setStatus(null);
+  };
+
+  const launch = () => {
+    if (!sceneRef.current?.launch()) return;
+    setPhase('flying');
+    setStatus(null);
+    setHover(null);
+  };
+
+  const reset = () => {
+    scene().reset();
+    setPhase('build');
+    setStatus(null);
+    setWin(null);
+  };
+
+  const mute = () => setMutedState(toggleMute());
+  const toggleMusic = () => {
+    setMusicEnabled(!music);
+    setMusic(!music);
+  };
+
+  const dropDebris = (r: SimResult) => {
+    // A wreck on the planet surface is not a satellite. Anonymous viewers cannot post.
+    if (!init?.username || Math.hypot(r.end.x, r.end.z) <= init.level.planet.radius) return;
+    api
+      .postDebris(r.end)
+      .then((d) => {
+        setCommunity((c) => addUnique(c, d));
+        setStatus((s) => s && `${s} Your wreck is now community debris.`);
+      })
+      .catch(() => undefined); // Daily cap or offline: the wreck just does not persist.
+  };
+
+  const submitScore = (r: SimResult) => {
+    const level = init!.level;
+    const flown = scene().getParts();
+    const cost = partsCost(flown);
+    const breakdown = scoreRun(level, flown, r);
+    setWin({ cost, time: r.time, breakdown, response: null, error: null });
+    api
+      .submitScore({
+        dateKey: level.dayKey,
+        postId: init!.postId ?? '',
+        parts: flown,
+        score: breakdown.total,
+        budgetUsed: cost,
+        timeSec: r.time,
+        delivered: true,
+      })
+      .then((res) => {
+        setWin((w) => w && { ...w, response: res });
+        setInit((i) => i && { ...i, leaderboard: res.leaderboard, userStreak: res.streak });
+      })
+      .catch((err: unknown) => {
+        const error =
+          err instanceof api.ApiError && err.status === 401
+            ? 'Log in to Reddit to save your score.'
+            : err instanceof Error
+              ? err.message
+              : 'Could not save your score.';
+        setWin((w) => w && { ...w, error });
+      });
+  };
+
+  const enterBuilder = () => {
+    if (!init) return;
+    const level: Level = { ...structuredClone(init.level), id: 'ugc-draft', dayNumber: 0, debris: [], par: 0 };
+    setWin(null);
+    setBoard(false);
+    setUgc({ level, proof: null, saved: scene().getParts() });
+    scene().setUgcMode(true);
+    loadInto(level, []);
+  };
+
+  const exitBuilder = () => {
+    const saved = ugc?.saved ?? [];
+    scene().setUgcMode(false);
+    setUgc(null);
+    loadInto(init!.level, saved);
+  };
+
+  const editUgcLevel = (level: Level) => {
+    setUgc((u) => u && { ...u, level, proof: null });
+    loadInto(level, scene().getParts());
+  };
+
+  handlers.current = {
+    partsChange: (p) => {
+      setParts(p);
+      setStatus(null);
+      if (p.length > 0) setPlacedOnce(true);
+      if (ugc?.proof) setUgc({ ...ugc, proof: null });
+    },
+    simEnd: (r) => {
+      setPhase('ended');
+      if (ugc) {
+        if (r.outcome === 'delivered') {
+          setUgc({ ...ugc, proof: scene().getParts() });
+          setStatus('Delivered. Your course is verified solvable.');
+        } else setStatus(OUTCOME_MSG[r.outcome]);
+      } else if (r.outcome === 'delivered') submitScore(r);
+      else {
+        setStatus(OUTCOME_MSG[r.outcome]);
+        dropDebris(r);
+      }
+    },
+    levelEdit: (level) => {
+      // The scene already rebuilt its meshes and reset to the pad.
+      setUgc((u) => u && { ...u, level, proof: null });
+      setPhase('build');
+      setStatus(null);
+    },
+    key: (e) => {
+      const t = e.target;
+      if (splash || !init || win || board || tutorial || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (t instanceof HTMLInputElement || (t instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter'))) return;
+      const k = e.key.toLowerCase();
+      const n = Number(k);
+      if (k === ' ') {
+        e.preventDefault();
+        if (phase === 'build') launch();
+        else reset();
+      } else if (k === 'q' || k === 'e' || k === 'arrowleft' || k === 'arrowright') {
+        e.preventDefault();
+        const sign = k === 'q' || k === 'arrowleft' ? -1 : 1;
+        scene().rotateSelected(sign * (e.shiftKey ? 3 : 1));
+      } else if (k === 'delete' || k === 'backspace') {
+        e.preventDefault();
+        scene().deleteSelected();
+      }
+      else if (n >= 1 && n <= KINDS.length) pickTool(KINDS[n - 1]!);
+      else if (k === 'escape') pickTool(null);
+      else if (k === 'm') mute();
+      else if (k === 'd' && !ugc) setShowDebris((v) => !v);
+    },
+  };
+
+  const play = (e: MouseEvent<HTMLButtonElement>) => {
+    api.tryExpandMode(e.nativeEvent);
+    setSplash(false);
+  };
+
+  const level = ugc?.level ?? init?.level;
+  const title = ugc
+    ? 'Course Builder'
+    : init?.isUgcPost
+      ? `Custom · u/${init.ugcAuthor ?? 'unknown'}`
+      : `Day #${init?.level.dayNumber ?? ''}`;
+
+  return (
+    <div className="app">
+      <div ref={host} className="stage" />
+
+      {!init && <div className="loading">Warming up the thrusters…</div>}
+
+      {init && splash && <FeedSplash init={init} onPlay={play} />}
+
+      {init && level && !splash && (
+        <GameHUD
+          level={level}
+          title={title}
+          parts={parts}
+          selected={parts.find((q) => q.id === selected?.id) ?? null}
+          tool={tool}
+          phase={phase}
+          status={status}
+          muted={muted}
+          music={music}
+          showDebris={showDebris}
+          hover={hover}
+          showHint={!placedOnce}
+          ugc={inUgc}
+          onTool={pickTool}
+          onRotate={(steps) => scene().rotateSelected(steps)}
+          onAngle={(deg) => scene().setSelectedAngle((deg * Math.PI) / 180)}
+          onDelete={() => scene().deleteSelected()}
+          onLaunch={launch}
+          onReset={reset}
+          onMute={mute}
+          onMusic={toggleMusic}
+          onToggleDebris={() => setShowDebris((v) => !v)}
+          onBuilder={inUgc ? exitBuilder : enterBuilder}
+          onBoard={() => setBoard(true)}
+          onHelp={() => setTutorial(true)}
+        />
+      )}
+
+      {ugc && !splash && (
+        <UgcEditor
+          level={ugc.level}
+          verified={ugc.proof !== null}
+          onLevel={editUgcLevel}
+          onPublish={(t) => api.publishUgc({ title: t, level: ugc.level, parts: ugc.proof ?? [] })}
+          onOpen={api.openUrl}
+          onExit={exitBuilder}
+        />
+      )}
+
+      {win && init && (
+        <WinModal
+          level={init.level}
+          cost={win.cost}
+          time={win.time}
+          breakdown={win.breakdown}
+          response={win.response}
+          error={win.error}
+          leaderboard={init.leaderboard}
+          username={init.username}
+          onComment={api.postComment}
+          onAgain={reset}
+          onBuild={() => {
+            reset();
+            enterBuilder();
+          }}
+        />
+      )}
+
+      {tutorial && !splash && <TutorialModal onClose={closeTutorial} />}
+
+      {board && init && (
+        <div className="modal-backdrop" onClick={() => setBoard(false)}>
+          <div className="modal panel" role="dialog" aria-label="Leaderboard" onClick={(e) => e.stopPropagation()}>
+            <h2>{init.isUgcPost ? 'Course' : 'Daily'} leaderboard</h2>
+            <div className="board-wrap">
+              <LeaderboardTable rows={init.leaderboard} me={init.username} />
+            </div>
+            <button className="btn btn-wide" onClick={() => setBoard(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

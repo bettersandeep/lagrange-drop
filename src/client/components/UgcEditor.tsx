@@ -1,0 +1,164 @@
+import { useState } from 'react';
+import { BIOMES, biomeOf, generateLevel } from '../../shared/levelGen';
+import type { Level, UgcPublishResponse, Vec2 } from '../../shared/types';
+import { Icon, UI_GLYPH } from './icons';
+
+const MAX_ASTEROIDS = 12;
+const TITLE_MAX = 60;
+
+const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** Random asteroid spot that keeps clear of the planet, edge, launch, station, and other rocks. */
+function randomAsteroid(level: Level): Level['asteroids'][number] | null {
+  for (let i = 0; i < 80; i++) {
+    const radius = 0.45 + Math.random() * 0.4;
+    const r = level.planet.radius + 1.5 + Math.random() * (level.bounds - level.planet.radius - 3);
+    const a = Math.random() * Math.PI * 2;
+    const p = { x: Math.cos(a) * r, z: Math.sin(a) * r };
+    if (dist(p, level.launch) < radius + 1.5 || dist(p, level.station) < radius + 1.5) continue;
+    if (level.asteroids.some((o) => dist(o, p) < o.radius + radius + 0.6)) continue;
+    return { ...p, radius };
+  }
+  return null;
+}
+
+interface Props {
+  level: Level;
+  verified: boolean;
+  onLevel: (level: Level) => void;
+  onPublish: (title: string) => Promise<UgcPublishResponse>;
+  onOpen: (url: string) => void;
+  onExit: () => void;
+}
+
+export function UgcEditor({ level, verified, onLevel, onPublish, onOpen, onExit }: Props) {
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
+  const [open, setOpen] = useState(true);
+
+  const edit = (next: Level) => {
+    setMsg(null);
+    onLevel(next);
+  };
+
+  const addAsteroid = () => {
+    const a = randomAsteroid(level);
+    if (a) edit({ ...level, asteroids: [...level.asteroids, a] });
+    else setMsg({ ok: false, text: 'No free space for another asteroid.' });
+  };
+
+  const randomize = () => {
+    try {
+      const seed = (Math.random() * 2 ** 32) >>> 0;
+      const fresh = generateLevel(seed, { dayKey: level.dayKey, dayNumber: 0, biome: biomeOf(level.biome) }).level;
+      edit({ ...fresh, id: level.id, debris: [], par: 0 });
+    } catch {
+      setMsg({ ok: false, text: 'Could not find a layout. Try again.' });
+    }
+  };
+
+  const publish = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await onPublish(title.trim());
+      setMsg({
+        ok: true,
+        text: res.url ? 'Published! Your course is live.' : 'Course validated (local mode, nothing posted).',
+        url: res.url || undefined,
+      });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Publish failed.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <aside className={`ugc panel ${open ? '' : 'collapsed'}`}>
+      <div className="ugc-head">
+        <button className="ugc-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          Course Builder <span className="caret">{open ? '▾' : '▸'}</span>
+        </button>
+        {verified ? <span className="badge ok">Verified</span> : <span className="badge warn">Not verified</span>}
+        <button className="icon-btn" onClick={onExit} aria-label="Exit builder" title="Exit builder">
+          <Icon size={18}>{UI_GLYPH.close}</Icon>
+        </button>
+      </div>
+
+      {open && (
+        <div className="ugc-body">
+          <p className="muted small">
+            Drag the moon, station and asteroids. Place parts and launch to prove it is solvable.
+          </p>
+
+          <div className="chips">
+            {BIOMES.map((b) => (
+              <button
+                key={b.id}
+                className={`chip ${level.biome === b.id ? 'active' : ''}`}
+                onClick={() => edit({ ...level, biome: b.id })}
+                title={b.name}
+              >
+                {b.name.split(' ')[0]}
+              </button>
+            ))}
+          </div>
+
+          <div className="ugc-row">
+            <span>Asteroids</span>
+            <button
+              className="btn btn-small"
+              disabled={level.asteroids.length === 0}
+              onClick={() => edit({ ...level, asteroids: level.asteroids.slice(0, -1) })}
+            >
+              −
+            </button>
+            <b>{level.asteroids.length}</b>
+            <button className="btn btn-small" disabled={level.asteroids.length >= MAX_ASTEROIDS} onClick={addAsteroid}>
+              +
+            </button>
+          </div>
+
+          <div className="ugc-row">
+            <span>Launch heading</span>
+            <button className="btn btn-small" onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 23) % 24 } })}>
+              ⟲
+            </button>
+            <b>{level.launch.rot * 15}°</b>
+            <button className="btn btn-small" onClick={() => edit({ ...level, launch: { ...level.launch, rot: (level.launch.rot + 1) % 24 } })}>
+              ⟳
+            </button>
+          </div>
+
+          <button className="btn btn-wide" onClick={randomize}>
+            Randomize layout
+          </button>
+
+          <input
+            className="input"
+            placeholder="Course title"
+            maxLength={TITLE_MAX}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <button className="btn btn-primary btn-wide" disabled={!verified || !title.trim() || busy} onClick={publish}>
+            {busy ? 'Publishing…' : 'Publish as Reddit Post'}
+          </button>
+          {!verified && <p className="muted small">Deliver the parcel once to unlock publishing.</p>}
+          {msg && (
+            <p className={msg.ok ? 'success' : 'error'}>
+              {msg.text}{' '}
+              {msg.url && (
+                <button className="link" onClick={() => onOpen(msg.url!)}>
+                  Open post
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}

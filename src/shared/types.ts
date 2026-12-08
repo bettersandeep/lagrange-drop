@@ -1,0 +1,151 @@
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+export interface Circle extends Vec2 {
+  radius: number;
+}
+
+export type PartKind = 'ring' | 'buoy' | 'sail' | 'repulsor';
+
+export const PART_COSTS: Record<PartKind, number> = {
+  ring: 25,
+  buoy: 30,
+  sail: 20,
+  repulsor: 35,
+};
+
+/** `rot` is an integer step of 15 degrees (0..23) on the XZ plane; see `dir()` in physics.ts. */
+export interface Part extends Vec2 {
+  id: string;
+  kind: PartKind;
+  rot: number;
+}
+
+export interface Debris extends Vec2 {
+  id: string;
+  user: string;
+}
+
+export type BiomeId = 'meadow' | 'glacier' | 'coral' | 'ember' | 'candy';
+
+export interface Level {
+  id: string;
+  dayKey: string;
+  dayNumber: number;
+  seed: number;
+  biome: BiomeId;
+  /** The planet sits at the origin. `mu` = G * M. */
+  planet: { radius: number; mu: number };
+  launch: Vec2 & { rot: number; speed: number };
+  station: Circle;
+  /** Solid colliders that also pull with gravity scaled by size; see `asteroidMu` in physics.ts. */
+  asteroids: Circle[];
+  debris: Debris[];
+  budget: number;
+  par: number;
+  /** Escape radius around the origin. */
+  bounds: number;
+  maxTime: number;
+}
+
+export type Outcome = 'delivered' | 'crashed' | 'escaped' | 'timeout';
+
+export type SimEventType = 'ring' | 'sail' | 'debris' | 'delivered' | 'crashed' | 'escaped';
+
+export interface SimEvent extends Vec2 {
+  step: number;
+  type: SimEventType;
+  /** Part id or debris id for interactions. */
+  ref?: string;
+}
+
+export interface SimResult {
+  outcome: Outcome;
+  steps: number;
+  time: number;
+  /** Flat [x0, z0, x1, z1, ...] samples. */
+  path: number[];
+  events: SimEvent[];
+  bounces: number;
+  end: Vec2;
+}
+
+// ---- HTTP API (src/server/index.ts) ----
+
+export interface CommunityDebris extends Debris {
+  createdAt: number;
+}
+
+export interface LeaderboardEntry {
+  username: string;
+  score: number;
+}
+
+export type FlairLabel = 'Orbital Intern' | 'Ring Engineer' | 'Grand Architect';
+
+export interface InitResponse {
+  level: Level;
+  /** Redis scope key: `daily:{dayKey}` or `ugc:{postId}`. Also tags realtime debris messages. */
+  scope: string;
+  postId: string | null;
+  username: string | null;
+  userStreak: number;
+  leaderboard: LeaderboardEntry[];
+  debris: CommunityDebris[];
+  totalDeliveries: number;
+  isUgcPost: boolean;
+  ugcAuthor: string | null;
+}
+
+export interface ScoreRequest {
+  dateKey: string;
+  postId: string;
+  parts: Part[];
+  score: number;
+  budgetUsed: number;
+  timeSec: number;
+  delivered: boolean;
+}
+
+export interface ScoreResponse {
+  breakdown: ScoreBreakdown;
+  leaderboard: LeaderboardEntry[];
+  rank: number;
+  best: number;
+  streak: number;
+  flair: FlairLabel;
+}
+
+export type DebrisRequest = Vec2;
+
+export interface DebrisMessage {
+  scope: string;
+  debris: CommunityDebris;
+}
+
+export interface CommentResponse {
+  ok: boolean;
+  status: string;
+}
+
+export interface UgcPublishRequest {
+  title: string;
+  level: Level;
+  parts: Part[];
+}
+
+export interface UgcPublishResponse {
+  postId: string;
+  url: string;
+}
+
+export interface ScoreBreakdown {
+  base: number;
+  budgetSaved: number;
+  speed: number;
+  style: number;
+  total: number;
+  underPar: boolean;
+}

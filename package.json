@@ -1,0 +1,37 @@
+{
+  "name": "lagrange-drop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "devvit playtest",
+    "dev:local": "vite",
+    "build": "npm run build:client && npm run build:server",
+    "build:client": "vite build",
+    "build:server": "vite build --config vite.server.config.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/client",
+    "verify": "tsx scripts/verify-physics.ts",
+    "upload": "npm run build && devvit upload",
+    "playtest": "devvit playtest"
+  },
+  "dependencies": {
+    "@devvit/web": "0.15.7",
+    "hono": "^4",
+    "@hono/node-server": "^1",
+    "react": "^19",
+    "react-dom": "^19",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "^0.170.0",
+    "@vitejs/plugin-react": "^4",
+    "devvit": "0.15.7",
+    "tsx": "^4",
+    "typescript": "^5.7",
+    "vite": "^6"
+  },
+  "license": "BSD-3-Clause"
+}

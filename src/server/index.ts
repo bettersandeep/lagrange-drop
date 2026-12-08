@@ -1,0 +1,475 @@
+import { serve } from '@hono/node-server';
+import { context, createServer, getServerPort, realtime, reddit, redis } from '@devvit/web/server';
+import { Hono, type Context as HonoContext } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { BIOMES, biomeOf, generateDailyLevel } from '../shared/levelGen';
+import { MAX_SPEED, ROT_STEPS, partsCost, scoreRun, simulate } from '../shared/physics';
+import { dayKeyOf } from '../shared/prng';
+import {
+  PART_COSTS,
+  type Circle,
+  type CommentResponse,
+  type CommunityDebris,
+  type Debris,
+  type FlairLabel,
+  type InitResponse,
+  type LeaderboardEntry,
+  type Level,
+  type Part,
+  type PartKind,
+  type ScoreBreakdown,
+  type ScoreResponse,
+  type UgcPublishResponse,
+  type Vec2,
+} from '../shared/types';
+
+const APP_TITLE = 'Lagrange Drop';
+const LEADERBOARD_SIZE = 15;
+const DEBRIS_KEEP = 40;
+const DEBRIS_PER_USER_PER_DAY = 3;
+const UGC_PER_USER_PER_DAY = 3;
+const DAY_SEC = 86_400;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// ---------- validation ----------
+
+const fail = (status: ContentfulStatusCode, message: string): never => {
+  throw new HTTPException(status, { message });
+};
+
+type Obj = Record<string, unknown>;
+
+const obj = (v: unknown, what: string): Obj =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : fail(400, `${what} must be an object`);
+
+const num = (v: unknown, min: number, max: number, what: string): number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
+    ? v
+    : fail(400, `${what} must be a number in [${min}, ${max}]`);
+
+const int = (v: unknown, min: number, max: number, what: string): number =>
+  Number.isInteger(num(v, min, max, what)) ? (v as number) : fail(400, `${what} must be an integer`);
+
+const str = (v: unknown, maxLen: number, what: string): string =>
+  typeof v === 'string' && v.length > 0 && v.length <= maxLen ? v : fail(400, `${what} must be 1-${maxLen} chars`);
+
+const arr = (v: unknown, maxLen: number, what: string): unknown[] =>
+  Array.isArray(v) && v.length <= maxLen ? v : fail(400, `${what} must be an array of at most ${maxLen}`);
+
+const point = (v: unknown, bounds: number, what: string): Vec2 => {
+  const o = obj(v, what);
+  return { x: num(o.x, -bounds, bounds, `${what}.x`), z: num(o.z, -bounds, bounds, `${what}.z`) };
+};
+
+const circle = (v: unknown, bounds: number, rMin: number, rMax: number, what: string): Circle => ({
+  ...point(v, bounds, what),
+  radius: num(obj(v, what).radius, rMin, rMax, `${what}.radius`),
+});
+
+function parseParts(v: unknown, bounds: number): Part[] {
+  return arr(v, 12, 'parts').map((raw, i) => {
+    const o = obj(raw, `parts[${i}]`);
+    const kind = o.kind as PartKind;
+    if (!Object.hasOwn(PART_COSTS, kind)) fail(400, `parts[${i}].kind is invalid`);
+    return {
+      id: str(o.id, 40, `parts[${i}].id`),
+      kind,
+      ...point(o, bounds, `parts[${i}]`),
+      rot: int(o.rot, 0, ROT_STEPS - 1, `parts[${i}].rot`),
+    };
+  });
+}
+
+/** Rebuilds a Level from untrusted JSON, copying only known, range-checked fields. */
+function parseLevel(v: unknown, dayKey: string): Level {
+  const o = obj(v, 'level');
+  const biome = o.biome as Level['biome'];
+  if (!BIOMES.some((b) => b.id === biome)) fail(400, 'level.biome is invalid');
+  const bounds = num(o.bounds, 12, 30, 'level.bounds');
+  const planet = obj(o.planet, 'level.planet');
+  const launch = obj(o.launch, 'level.launch');
+  return {
+    id: `ugc-${dayKey}`,
+    dayKey,
+    dayNumber: 0,
+    seed: 0,
+    biome,
+    planet: { radius: num(planet.radius, 1.5, 5, 'level.planet.radius'), mu: num(planet.mu, 50, 600, 'level.planet.mu') },
+    launch: {
+      ...point(launch, bounds, 'level.launch'),
+      rot: int(launch.rot, 0, ROT_STEPS - 1, 'level.launch.rot'),
+      speed: num(launch.speed, 1, MAX_SPEED, 'level.launch.speed'),
+    },
+    station: circle(o.station, bounds, 0.5, 1.5, 'level.station'),
+    asteroids: arr(o.asteroids, 12, 'level.asteroids').map((a, i) => circle(a, bounds, 0.3, 1.5, `level.asteroids[${i}]`)),
+    debris: arr(o.debris, 20, 'level.debris').map(
+      (d, i): Debris => ({
+        id: `starter-${i}`,
+        ...point(d, bounds, `level.debris[${i}]`),
+        user: str(obj(d, `level.debris[${i}]`).user, 24, `level.debris[${i}].user`),
+      }),
+    ),
+    budget: int(o.budget, 20, 200, 'level.budget'),
+    par: 0, // set from the proof build
+    bounds,
+    maxTime: num(o.maxTime, 5, 30, 'level.maxTime'),
+  };
+}
+
+const readJson = async (c: HonoContext): Promise<Obj> =>
+  obj(await c.req.json<unknown>().catch(() => fail(400, 'Body must be JSON')), 'body');
+
+const requireUser = (): string => context.username ?? fail(401, 'Log in to Reddit to do this');
+
+// ---------- level / scope ----------
+
+const dailyCache = new Map<string, Level>();
+function dailyLevel(dayKey: string): Level {
+  let level = dailyCache.get(dayKey);
+  if (!level) {
+    level = generateDailyLevel(dayKey).level; // never expose `reference`
+    dailyCache.set(dayKey, level);
+  }
+  return level;
+}
+
+interface UgcRecord {
+  level: Level;
+  author: string;
+  title: string;
+}
+
+interface Scope {
+  key: string;
+  level: Level;
+  ugc: UgcRecord | null;
+}
+
+const ugcKey = (postId: string) => `ugc:post:${postId}`;
+
+async function currentScope(): Promise<Scope> {
+  const { postId, postData } = context;
+  if (postId) {
+    const raw = await redis.get(ugcKey(postId));
+    if (raw) {
+      const ugc = JSON.parse(raw) as UgcRecord;
+      return { key: `ugc:${postId}`, level: ugc.level, ugc };
+    }
+  }
+  // Daily posts carry their dayKey so old posts keep their own level; anything else gets today.
+  const pinned = postData?.dayKey;
+  const dayKey = typeof pinned === 'string' && DAY_RE.test(pinned) ? pinned : dayKeyOf();
+  return { key: `daily:${dayKey}`, level: dailyLevel(dayKey), ugc: null };
+}
+
+// ---------- redis helpers ----------
+
+const lbKey = (scope: string) => `lb:${scope}`;
+const debrisKey = (scope: string) => `debris:${scope}`;
+const statsKey = (scope: string) => `stats:${scope}`;
+const runKey = (scope: string) => `run:${scope}`;
+const userKey = (username: string) => `user:${username}`;
+
+async function topScores(scope: string): Promise<LeaderboardEntry[]> {
+  const rows = await redis.zRange(lbKey(scope), 0, LEADERBOARD_SIZE - 1, { by: 'rank', reverse: true });
+  return rows.map(({ member, score }) => ({ username: member, score }));
+}
+
+async function communityDebris(scope: string): Promise<CommunityDebris[]> {
+  const rows = await redis.zRange(debrisKey(scope), 0, DEBRIS_KEEP - 1, { by: 'rank', reverse: true });
+  return rows.map(({ member }) => JSON.parse(member) as CommunityDebris);
+}
+
+/** Increments a per-day counter and returns the new value. */
+async function bumpDailyCounter(key: string): Promise<number> {
+  const n = await redis.incrBy(`${key}:${dayKeyOf()}`, 1);
+  if (n === 1) await redis.expire(`${key}:${dayKeyOf()}`, 2 * DAY_SEC);
+  return n;
+}
+
+const prevDayKey = (dayKey: string) => dayKeyOf(new Date(Date.parse(dayKey) - DAY_SEC * 1000));
+
+/** A streak is alive only if the last delivery was today or yesterday. */
+function liveStreak(user: Record<string, string>): number {
+  const today = dayKeyOf();
+  return user.lastDay === today || user.lastDay === prevDayKey(today) ? Number(user.streak ?? 0) : 0;
+}
+
+// ---------- flair ----------
+
+const FLAIRS: Record<FlairLabel, string> = {
+  'Orbital Intern': '#6B7FD7',
+  'Ring Engineer': '#2BB3C0',
+  'Grand Architect': '#C77DFF',
+};
+
+function flairFor(deliveries: number, streak: number): FlairLabel {
+  if (deliveries >= 15 || streak >= 7) return 'Grand Architect';
+  if (deliveries >= 5 || streak >= 3) return 'Ring Engineer';
+  return 'Orbital Intern';
+}
+
+// ---------- daily post ----------
+
+async function ensureDailyPost(dayKey: string): Promise<string> {
+  const key = `dailypost:${dayKey}`;
+  const existing = await redis.get(key);
+  if (existing) return existing;
+  const level = dailyLevel(dayKey);
+  const biome = biomeOf(level.biome);
+  const post = await reddit.submitCustomPost({
+    title: `${APP_TITLE} - Day #${level.dayNumber}: ${biome.name} (${dayKey})`,
+    postData: { dayKey },
+    textFallback: { text: `Daily ${APP_TITLE} puzzle for ${dayKey}. Open on new Reddit or the app to play.` },
+  });
+  await redis.set(key, post.url);
+  return post.url;
+}
+
+// ---------- routes ----------
+
+const app = new Hono();
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  console.error(err);
+  return c.json({ error: 'Internal error' }, 500);
+});
+
+app.get('/api/init', async (c) => {
+  const scope = await currentScope();
+  const username = context.username ?? null;
+  const [leaderboard, debris, stats, user] = await Promise.all([
+    topScores(scope.key),
+    communityDebris(scope.key),
+    redis.hGet(statsKey(scope.key), 'deliveries'),
+    username ? redis.hGetAll(userKey(username)) : Promise.resolve<Record<string, string>>({}),
+  ]);
+  return c.json<InitResponse>({
+    level: scope.level,
+    scope: scope.key,
+    postId: context.postId ?? null,
+    username,
+    userStreak: liveStreak(user),
+    leaderboard,
+    debris,
+    totalDeliveries: Number(stats ?? 0),
+    isUgcPost: scope.ugc !== null,
+    ugcAuthor: scope.ugc?.author ?? null,
+  });
+});
+
+app.post('/api/score', async (c) => {
+  const username = requireUser();
+  const body = await readJson(c);
+  const scope = await currentScope();
+  const { level } = scope;
+
+  if (body.dateKey !== level.dayKey) fail(409, 'This puzzle has rolled over. Reload to play the current one.');
+  if (body.postId !== context.postId) fail(409, 'postId does not match this post');
+  if (body.delivered !== true) fail(400, 'Only delivered runs can be scored');
+  const parts = parseParts(body.parts, level.bounds);
+  const cost = partsCost(parts);
+  if (body.budgetUsed !== cost) fail(400, 'budgetUsed does not match parts');
+  if (cost > level.budget) fail(400, 'Build is over budget');
+
+  // The server re-flies the build and its score is authoritative. Community debris can change
+  // between the client's flight and this request, so accept the best of with/without it.
+  // ponytail: two candidate debris sets; send the client's debris snapshot ids if this proves too loose.
+  const community = await communityDebris(scope.key);
+  let breakdown: ScoreBreakdown | null = null;
+  let time = 0;
+  for (const debris of [level.debris, [...level.debris, ...community]]) {
+    const run = simulate({ ...level, debris }, parts);
+    if (run.outcome !== 'delivered') continue;
+    const b = scoreRun(level, parts, run);
+    if (!breakdown || b.total > breakdown.total) {
+      breakdown = b;
+      time = run.time;
+    }
+  }
+  if (!breakdown) return fail(422, 'Replay did not deliver. Score rejected.');
+
+  const lb = lbKey(scope.key);
+  const prev = await redis.zScore(lb, username);
+  const best = prev === undefined ? breakdown.total : Math.max(prev, breakdown.total);
+  if (prev === undefined || breakdown.total > prev) {
+    await redis.zAdd(lb, { member: username, score: breakdown.total });
+    const kinds: Partial<Record<PartKind, number>> = {};
+    for (const p of parts) kinds[p.kind] = (kinds[p.kind] ?? 0) + 1;
+    await redis.hSet(runKey(scope.key), {
+      [username]: JSON.stringify({ score: breakdown.total, cost, time, kinds }),
+    });
+  }
+
+  // Stats and streak count once per user per puzzle.
+  const uKey = userKey(username);
+  if (prev === undefined) {
+    await redis.hIncrBy(statsKey(scope.key), 'deliveries', 1);
+    await redis.hIncrBy(uKey, 'deliveries', 1);
+    const today = dayKeyOf();
+    if (!scope.ugc && level.dayKey === today) {
+      const u = await redis.hGetAll(uKey);
+      if (u.lastDay !== today) {
+        const streak = u.lastDay === prevDayKey(today) ? Number(u.streak ?? 0) + 1 : 1;
+        await redis.hSet(uKey, { streak: String(streak), lastDay: today });
+      }
+    }
+  }
+
+  const user = await redis.hGetAll(uKey);
+  const streak = liveStreak(user);
+  const flair = flairFor(Number(user.deliveries ?? 0), streak);
+  if (user.flair !== flair) {
+    try {
+      await reddit.setUserFlair({
+        subredditName: context.subredditName,
+        username,
+        text: flair,
+        backgroundColor: FLAIRS[flair],
+        textColor: 'light',
+      });
+      await redis.hSet(uKey, { flair });
+    } catch (err) {
+      console.warn('setUserFlair failed (missing flair/mod perms?)', err);
+    }
+  }
+
+  const [leaderboard, zRank, card] = await Promise.all([topScores(scope.key), redis.zRank(lb, username), redis.zCard(lb)]);
+  return c.json<ScoreResponse>({
+    breakdown,
+    leaderboard,
+    rank: zRank === undefined ? 0 : card - zRank,
+    best,
+    streak,
+    flair,
+  });
+});
+
+app.post('/api/debris', async (c) => {
+  const username = requireUser();
+  const body = await readJson(c);
+  const scope = await currentScope();
+  // Escaped rockets stop just past the boundary.
+  const p = point(body, scope.level.bounds + 1, 'debris');
+
+  if ((await bumpDailyCounter(`debriscap:${scope.key}:${username}`)) > DEBRIS_PER_USER_PER_DAY) {
+    return fail(429, `Max ${DEBRIS_PER_USER_PER_DAY} debris per day`);
+  }
+
+  const createdAt = Date.now();
+  const debris: CommunityDebris = { id: `${username}-${createdAt}`, x: p.x, z: p.z, user: username, createdAt };
+  const key = debrisKey(scope.key);
+  await redis.zAdd(key, { member: JSON.stringify(debris), score: createdAt });
+  await redis.zRemRangeByRank(key, 0, -(DEBRIS_KEEP + 1));
+
+  try {
+    // Literal (not the interface) so it satisfies realtime's JsonValue constraint. Shape = DebrisMessage.
+    await realtime.send('debris_channel', {
+      scope: scope.key,
+      debris: { id: debris.id, x: p.x, z: p.z, user: username, createdAt },
+    });
+  } catch (err) {
+    console.warn('realtime.send failed', err);
+  }
+  return c.json({ debris });
+});
+
+app.post('/api/comment', async (c) => {
+  const username = requireUser();
+  const postId = context.postId ?? fail(400, 'No post in context');
+  const scope = await currentScope();
+  const { level } = scope;
+
+  const raw = await redis.hGet(runKey(scope.key), username);
+  if (!raw) return c.json<CommentResponse>({ ok: false, status: 'Deliver the parcel first, then share your card.' }, 400);
+  const run = JSON.parse(raw) as { score: number; cost: number; time: number; kinds: Partial<Record<PartKind, number>> };
+
+  // One card per user per puzzle keeps threads clean.
+  if (!(await redis.hSetNX(`commented:${scope.key}`, username, '1'))) {
+    return c.json<CommentResponse>({ ok: false, status: 'You already posted a card for this puzzle.' }, 409);
+  }
+
+  const lb = lbKey(scope.key);
+  const [zRank, card, user] = await Promise.all([redis.zRank(lb, username), redis.zCard(lb), redis.hGetAll(userKey(username))]);
+  const labels: Record<PartKind, string> = { ring: 'Ion Gate', buoy: 'Moonlet', sail: 'Solar Sail', repulsor: 'Pulsar' };
+  const partsLine = (Object.keys(labels) as PartKind[])
+    .filter((k) => run.kinds[k])
+    .map((k) => `${labels[k]} x${run.kinds[k]}`)
+    .join(' · ');
+  const heading = scope.ugc
+    ? `**${scope.ugc.title}** by u/${scope.ugc.author}`
+    : `**${APP_TITLE} - Day #${level.dayNumber} · ${biomeOf(level.biome).name}**`;
+  const medal = run.cost <= level.par ? ' (under par)' : '';
+  const text = [
+    heading,
+    '',
+    `u/${username} delivered the parcel!`,
+    '',
+    '| Score | Rank | Budget | Flight | Streak |',
+    '|:-:|:-:|:-:|:-:|:-:|',
+    `| **${run.score}** | #${zRank === undefined ? '?' : card - zRank} of ${card} | ${run.cost}/${level.budget} cr${medal} | ${run.time.toFixed(1)}s | ${liveStreak(user)}d |`,
+    '',
+    `Parts: ${partsLine || 'none'}`,
+    '',
+    '^(Placements stay hidden so nobody gets spoiled. Can you beat it?)',
+  ].join('\n');
+
+  try {
+    await reddit.submitComment({ id: postId, text });
+    return c.json<CommentResponse>({ ok: true, status: 'Blueprint card posted!' });
+  } catch (err) {
+    console.warn('submitComment failed', err);
+    await redis.hDel(`commented:${scope.key}`, [username]);
+    return c.json<CommentResponse>({ ok: false, status: 'Reddit did not accept the comment. Try again later.' }, 502);
+  }
+});
+
+app.post('/api/ugc/publish', async (c) => {
+  const username = requireUser();
+  const body = await readJson(c);
+  const title = str(typeof body.title === 'string' ? body.title.replace(/\s+/g, ' ').trim() : '', 60, 'title');
+  const level = parseLevel(body.level, dayKeyOf());
+  const parts = parseParts(body.parts, level.bounds);
+
+  const cost = partsCost(parts);
+  if (cost > level.budget) fail(400, 'Proof build is over budget');
+  if (simulate(level, []).outcome === 'delivered') fail(422, 'The rocket delivers with no parts. Make it a puzzle!');
+  if (simulate(level, parts).outcome !== 'delivered') fail(422, 'Your proof build does not deliver. Beat your own level first.');
+  level.par = cost;
+
+  if ((await bumpDailyCounter(`ugccap:${username}`)) > UGC_PER_USER_PER_DAY) {
+    return fail(429, `Max ${UGC_PER_USER_PER_DAY} published levels per day`);
+  }
+
+  const post = await reddit.submitCustomPost({
+    title: `${title} - a custom orbit by u/${username}`,
+    postData: { ugc: true },
+    textFallback: { text: `A custom ${APP_TITLE} level by u/${username}. Open on new Reddit or the app to play.` },
+  });
+  const record: UgcRecord = { level: { ...level, id: `ugc-${post.id}` }, author: username, title };
+  await redis.set(ugcKey(post.id), JSON.stringify(record));
+  return c.json<UgcPublishResponse>({ postId: post.id, url: post.url });
+});
+
+app.post('/internal/scheduler/daily-post', async (c) => {
+  await ensureDailyPost(dayKeyOf());
+  return c.json({});
+});
+
+app.post('/internal/on-app-install', async (c) => {
+  await ensureDailyPost(dayKeyOf());
+  return c.json({});
+});
+
+app.post('/internal/menu/post-create', async (c) => {
+  try {
+    return c.json({ navigateTo: await ensureDailyPost(dayKeyOf()) });
+  } catch (err) {
+    console.error('menu post-create failed', err);
+    return c.json({ showToast: 'Could not create the post. Check the app logs.' });
+  }
+});
+
+serve({ fetch: app.fetch, createServer, port: getServerPort() });
