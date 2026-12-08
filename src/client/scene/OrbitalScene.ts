@@ -5,6 +5,7 @@ import {
   LAUNCH_ALTITUDE,
   NEBULA_RADIUS,
   asteroidMu,
+  isDebrisCleared,
   RING_HALF_WIDTH,
   SAIL_HALF_LENGTH,
   normalizeSpin,
@@ -1940,6 +1941,7 @@ export class OrbitalScene {
       v.group.position.set(p.x, 0, p.z);
       v.group.rotation.y = yawOf(p.rot);
     }
+    this.syncDebris();
   }
 
   private syncDebris(): void {
@@ -1964,6 +1966,7 @@ export class OrbitalScene {
         this.debrisGroup.add(group);
       }
       v.group.position.set(d.x, 0, d.z);
+      v.group.visible = !isDebrisCleared(d, this.parts);
     }
   }
 

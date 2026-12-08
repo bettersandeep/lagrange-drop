@@ -24,6 +24,8 @@ export const REPULSOR_STRENGTH = 30;
 export const FIELD_RADIUS = 5;
 export const DEBRIS_RADIUS = 0.4;
 export const DEBRIS_RESTITUTION = 0.9;
+/** Radius around any placed part cleared of debris so wreckage can never block a part. */
+export const PART_DEBRIS_CLEAR = 1.5;
 export const PREVIEW_SECONDS = 5.5;
 /** Only this many debris bounces earn style points, so bounce farming does not pay. */
 export const MAX_SCORED_BOUNCES = 2;
@@ -89,10 +91,13 @@ export function snapLaunch(level: Level): Level['launch'] {
   return r ? { ...level.launch, x: x * k, z: z * k } : { ...level.launch, x: k, z: 0 };
 }
 
+export const isDebrisCleared = (d: Vec2, parts: readonly Part[]) =>
+  parts.some((p) => dist2(d.x, d.z, p) < PART_DEBRIS_CLEAR * PART_DEBRIS_CLEAR);
+
 /**
  * Moves a debris point to a safe orbital spot: outside the planet (mesh, props, atmosphere, clouds,
- * and launch gantry), every asteroid, and the station, and inside the bounds. Returns null if no
- * safe spot is found (for example, a tiny arena packed with hazards).
+ * and launch gantry), the launch ascent corridor, every asteroid, and the station, and inside the bounds.
+ * Returns null if no safe spot is found (for example, a tiny arena packed with hazards).
  */
 export function sanitizeDebrisPos(level: Level, x: number, z: number): Vec2 | null {
   const clearance = level.planet.radius * 1.45 + 0.9; // MIN_PLANET_CLEARANCE
@@ -101,6 +106,7 @@ export function sanitizeDebrisPos(level: Level, x: number, z: number): Vec2 | nu
   // `to` sits a little past `min`, so a pushed point does not fail the next check by rounding.
   const keepOut = [
     { x: 0, z: 0, min: clearance, to: clearance + 0.35 },
+    { x: level.launch.x, z: level.launch.z, min: 2.8, to: 2.9 },
     ...level.asteroids.map((a) => ({ x: a.x, z: a.z, min: a.radius + 1.15, to: a.radius + 1.2 })),
     { x: level.station.x, z: level.station.z, min: level.station.radius + 1.35, to: level.station.radius + 1.4 },
   ];
@@ -192,7 +198,8 @@ export function simulate(level: Level, parts: readonly Part[], opts: SimOptions 
   const every = opts.sampleEvery ?? 1;
   const spin = opts.launchSpin ?? 0;
   const { mu, radius: planetR } = level.planet;
-  const { station, asteroids, debris, bounds } = level;
+  const { station, asteroids, bounds } = level;
+  const debris = level.debris.filter((b) => !isDebrisCleared(b, parts));
   const launch = spinXZ(level.launch, spin);
   const soi = planetSoi(level.planet);
   const soiFade = SOI_FADE_START * soi;
