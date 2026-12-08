@@ -223,6 +223,11 @@ export function GameHUD(p: Props) {
           <span className={`badge biome-${p.level.biome}`} title={biomeOf(p.level.biome).name}>
             {biomeOf(p.level.biome).name.split(' ').pop()}
           </span>
+          {!p.ugc && p.level.theme && (
+            <span className="badge" style={{ color: 'var(--brass)' }} title={p.level.theme.note}>
+              {p.level.theme.label}
+            </span>
+          )}
         </div>
 
         <div className="gauge" title={p.level.par > 0 ? `Par $${p.level.par}M USD` : undefined}>

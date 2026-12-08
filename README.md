@@ -1,37 +1,35 @@
 # Lagrange Drop
 
-A cozy 3D orbital-infrastructure daily puzzle game built natively for Reddit using **Devvit Web**, **Three.js**, **React**, **Hono**, **Redis**, and **Realtime**.
+A daily 3D orbital-infrastructure puzzle built natively for Reddit on **Devvit Web**, **Three.js**, **React**, **Hono**, **Redis**, and **Realtime**.
 
-Every day at UTC midnight, a fresh, procedurally generated low-poly 3D solar diorama spawns for the entire subreddit. Spend your daily municipal budget snapping **Ion Gates**, **Moonlets**, **Solar Sails**, and **Pulsars** into orbit around the planetoid, then hit **LAUNCH** to guide the Express Mail Rocket safely to the Delivery Station - while dodging (or bouncing off!) the floating **Community Debris** satellites left behind by other Redditors' failed launches.
+Every day at UTC midnight, a fresh, deterministically seeded low-poly solar system spawns for the entire subreddit. Your multi-stage launcher lifts vertically off a coastal pad on a spinning planet and pitches into a gravity turn—curving back inside the planet's dashed cyan **Sphere of Influence (SOI)** unless you engineer a transfer route out to the high-orbit modular space station.
 
 ---
 
 ## How to Play
 
-1. **Inspect Today's Solar Diorama:** Tap **PLAY** on the inline Reddit post to expand into the 3D orbital view. Drag empty space (or right-drag) to orbit/tilt the camera.
-2. **Build Your Orbital Highway:** Pick one of four orbital parts from the bottom dock and tap/click anywhere on the orbital plane to place it:
-   - **Ion Gate (`$25M`)** - Electromagnetic acceleration ring that boosts the rocket forward along its facing direction.
-   - **Moonlet (`$30M`)** - Captured micro-moon whose gravity pulls the rocket toward it.
-   - **Solar Sail (`$20M`)** - Origami silver Mylar reflective sail that cleanly bounces the rocket.
-   - **Pulsar (`$35M`)** - Miniature neutron star whose radiation pressure pushes the rocket away.
-   - **Aerobrake (`$15M`)** - Translucent teal nebula cloud that gently aerobrakes fast rockets into orbit.
-
-   Asteroids are not just obstacles: each one has its own gravity, scaled by its size.
-3. **Fine-Tune & Preview:** Select any placed part to drag it, rotate it (`-30° / +30°`), or delete it. A live dotted trajectory line previews the opening arc of your flight.
-4. **Hit LAUNCH:** Watch your Express Mail Rocket follow deterministic 120Hz Newtonian orbital physics with procedural Web Audio chimes and exhaust trails.
-5. **Beat Par & Share:** Deliver the package under the daily **Par Budget** for Gold/Silver/Bronze medals, climb the daily Redis leaderboard, earn dynamic Reddit user flair, and click **Post Blueprint to Comments** to share a spoiler-safe result card directly in the thread.
-6. **Create Custom Courses (UGC):** Open the **Build** editor to arrange your own planet biome, Launch Moon, Delivery Station, and asteroids - beat it once to verify solvability, then publish it directly as a new playable Reddit post!
+1. **Inspect Today's Mission:** Tap **Play** on the inline Reddit post to expand into the 3D orbital diorama. Drag empty space (or right-drag) to orbit/tilt the camera, scroll or tap `− / +` to zoom, and use the horizontal pan rail on mobile/compact screens.
+2. **Place Real Space Hardware (`$M USD` Budget):** Pick one of **five** space parts from the bottom dock and tap empty space to place it:
+   - **Ion Gate (`$25M`)** — Octagonal electromagnetic accelerator gate that boosts your craft along its aim heading.
+   - **Moonlet (`$30M`)** — Captured micro-moon with a dust ring whose gravity bends trajectories toward it.
+   - **Solar Sail (`$20M`)** — Origami reflective sail on carbon cross-booms that cleanly bounces your craft.
+   - **Pulsar (`$35M`)** — Miniature neutron star with a glowing accretion disk and polar beams that pushes craft outward.
+   - **Aerobrake (`$15M`)** — Translucent teal nebula cloud that gently slows fast rockets so you can capture into orbit.
+3. **Aim & Read the 5.5-Second Preview:** Select any Ion Gate or Solar Sail to drag its golden 3D aim knob, use the angle slider (`-15° / +15°` steps), or press `Q` / `E` (`←` / `→`). Watch the live 5.5-second dotted trajectory preview curve through Earth's SOI and gravity-pulling asteroids.
+4. **Launch & Beat Par:** Press **LAUNCH** (or `Space`). Deliver under the daily `$M USD` **Par** budget for Gold, climb the Redis leaderboard, earn non-destructive tiered flair, and click **Post Blueprint to Comments** to share a spoiler-safe result card directly in the thread.
+5. **7-Day Mission Cadence:** Every weekday brings a distinct theme, variable budget (`$70M–$100M USD`), 1–4 gravity-pulling asteroids, and rotating offline hardware (`OFF` parts) so no two days play the same.
+6. **Community Wreckage & Course Builder (UGC):** Failed launches are server-verified and persist as broken space wreckage that other Redditors can physically bounce off to save mission budget. Open the **Course Builder** (wrench icon) to arrange your own planet biome, coastal launch pad, asteroids, orbital station, and **blocked parts**, verify solvability by beating it once, and publish it directly as a new playable Reddit post!
 
 ---
 
 ## Devvit Web Features Used
 
-- **In-Line WebView & Expanded Mode:** Live rotating 3D mini-planet preview directly in the Reddit feed, expanding seamlessly via `requestExpandedMode()`.
-- **Subreddit-Scoped Redis:** Daily & UGC leaderboards (Sorted Sets), player streaks & total deliveries (Hashes), and rolling Community Debris satellites (Sorted Set capped at 40).
-- **Server-Verified Physics Scoring:** `POST /api/score` re-simulates the player's submitted parts on the Devvit server using the shared deterministic 120Hz physics engine (`src/shared/physics.ts`).
-- **Live Realtime Debris (`connectRealtime` / `realtime.send`):** Failed launches from other Redditors shimmer into orbit live with hoverable `u/username` tooltips.
-- **Automated Daily Posts (Devvit Scheduler):** Mints a fresh date-seeded custom post every UTC midnight (`devvit.json` cron), plus mod-menu post creation.
-- **Native Reddit API:** Dynamic tiered user flairs (`Orbital Intern` -> `Ring Engineer` -> `Grand Architect`), 1-click spoiler-safe comment sharing (`reddit.submitComment`), and UGC custom post publishing (`reddit.submitCustomPost`).
+- **In-Line WebView & Expanded Mode:** Live rotating 3D origami planet & aurora preview in the Reddit feed, expanding via `requestExpandedMode()`.
+- **Subreddit-Scoped Redis:** Daily & UGC leaderboards (Sorted Sets), player streaks & deliveries (Hashes), and rolling Community Wreckage (Sorted Set capped at 40, max 3/user/day).
+- **Server-Authoritative Deterministic Physics:** `POST /api/score` and `POST /api/debris` re-fly every submitted build on the Devvit server using bit-identical 120Hz physics (`src/shared/physics.ts`).
+- **Live Realtime Wreckage (`connectRealtime` / `realtime.send`):** Verified player crashes shimmer into orbit live with Snoovatar/callsign tooltips (clearly separated from the 12 historic starter probes like *Vanguard 1*, *Aryabhata*, *Chandrayaan-1*, and *Cassini*).
+- **Automated Daily Posts (Devvit Scheduler):** Mints a fresh UTC-midnight custom post (`devvit.json` cron), plus `onAppInstall` and mod-menu post creation.
+- **Native Reddit API:** Non-destructive tiered user flairs (`Orbital Intern`, `Ring Engineer`, `Grand Architect`), 1-click spoiler-safe comment cards (`reddit.submitComment`), and UGC custom post publishing (`reddit.submitCustomPost`).
 
 ---
 
@@ -41,19 +39,18 @@ Every day at UTC midnight, a fresh, procedurally generated low-poly 3D solar dio
 # Install dependencies
 npm install
 
-# Run deterministic 30-day physics verification
-npx tsx scripts/verify-physics.ts
+# Run deterministic 30-day physics & anti-exploit verification
+npm run verify
 
 # Typecheck & build client + server bundles
 npm run typecheck
 npm run build
 
 # Local browser preview (uses built-in mock fallback outside Reddit)
-npm run dev
+npm run dev:local
 
 # Deploy & playtest live on Reddit
-npm install -g devvit
-devvit login
-devvit upload
-devvit playtest r/<your_test_subreddit>
+npx devvit login
+npx devvit upload
+npx devvit install r/<your_test_subreddit> lagrange-drop
 ```

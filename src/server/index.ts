@@ -514,6 +514,7 @@ app.post('/api/ugc/publish', async (c) => {
 
   const cost = partsCost(parts);
   if (cost > level.budget) fail(400, 'Proof build is over budget');
+  if (parts.some((p) => level.bannedParts?.includes(p.kind))) fail(400, 'Proof build uses a blocked part');
   // Every checked planet spin, so the course cannot be farmed with a 0-part build.
   if (!unassistedSafe(level)) fail(422, 'The rocket delivers with no parts. Make it a puzzle!');
   if (simulate(level, parts).outcome !== 'delivered') fail(422, 'Your proof build does not deliver. Beat your own level first.');

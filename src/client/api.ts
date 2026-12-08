@@ -275,6 +275,9 @@ const mock = (() => {
 
     publish(req: UgcPublishRequest): UgcPublishResponse {
       if (partsCost(req.parts) > req.level.budget) throw new ApiError('Proof build is over budget', 400);
+      if (req.parts.some((p) => req.level.bannedParts?.includes(p.kind))) {
+        throw new ApiError('Proof build uses a blocked part', 400);
+      }
       if (!unassistedSafe(req.level)) {
         throw new ApiError('The rocket delivers with no parts. Make it a puzzle!', 422);
       }

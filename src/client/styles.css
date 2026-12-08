@@ -1286,12 +1286,15 @@ svg {
     width: 28px;
     height: 28px;
   }
-  .part-name,
   .part-key {
     display: none;
   }
+  .part-name {
+    font-size: 9.5px;
+    letter-spacing: 0;
+  }
   .part-btn {
-    padding: 6px 0 4px;
+    padding: 6px 2px 4px;
   }
   .btn-launch,
   .btn-reset {

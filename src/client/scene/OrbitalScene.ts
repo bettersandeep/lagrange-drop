@@ -1502,6 +1502,51 @@ void main() {
             + (0.4 * r3.x + 0.55 * r3.y) * uAuroraC;
   col += glow * 0.24;
 
+  // Deep-space real galaxy easter eggs (subtle, iconic silhouettes gleaming in the background sky):
+  // 1. Andromeda (M31): tilted luminous cream-blue spiral disk in the lower-left deep sky.
+  {
+    vec3 c = normalize(vec3(-0.62, -0.52, -0.58));
+    vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+    vec3 v = cross(c, u);
+    vec2 p = vec2(dot(d, u), dot(d, v));
+    float ca = 0.84, sa = 0.54;
+    vec2 q = vec2(p.x * ca - p.y * sa, (p.x * sa + p.y * ca) * 3.2);
+    float r = length(q);
+    float ang = atan(q.y, q.x);
+    float arms = 0.6 + 0.4 * cos(ang * 2.0 - r * 26.0);
+    float mask = smoothstep(-0.2, 0.2, dot(d, c));
+    float disk = exp(-r * r * 140.0) * arms;
+    float core = exp(-r * r * 1200.0);
+    col += mask * (vec3(0.68, 0.80, 1.0) * disk * 0.28 + vec3(1.0, 0.94, 0.82) * core * 0.65);
+  }
+  // 2. Whirlpool (M51 + NGC 5195): face-on twin-arm spiral + companion dwarf in the lower-right sky.
+  {
+    vec3 c = normalize(vec3(0.66, -0.46, -0.59));
+    vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+    vec3 v = cross(c, u);
+    vec2 p = vec2(dot(d, u), dot(d, v));
+    float r = length(p);
+    float ang = atan(p.y, p.x);
+    float arms = 0.55 + 0.45 * cos(ang * 2.0 - log(r + 0.012) * 5.2);
+    float mask = smoothstep(-0.2, 0.2, dot(d, c));
+    float spiral = exp(-r * r * 220.0) * arms;
+    float core = exp(-r * r * 2200.0);
+    float comp = exp(-dot(p - vec2(0.085, 0.03), p - vec2(0.085, 0.03)) * 2800.0);
+    col += mask * (vec3(0.62, 0.78, 1.0) * spiral * 0.26 + vec3(1.0, 0.92, 0.80) * (core * 0.55 + comp * 0.35));
+  }
+  // 3. Sombrero (M104): edge-on luminous halo bisected by a crisp dark dust lane on the far sky.
+  {
+    vec3 c = normalize(vec3(0.18, -0.36, 0.91));
+    vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+    vec3 v = cross(c, u);
+    vec2 p = vec2(dot(d, u), dot(d, v));
+    vec2 q = vec2(p.x, p.y * 5.5);
+    float mask = smoothstep(-0.2, 0.2, dot(d, c));
+    float halo = exp(-dot(p, p) * 240.0) * 0.22 + exp(-dot(q, q) * 180.0) * 0.48;
+    float dustLane = 1.0 - 0.78 * exp(-p.y * p.y * 12000.0) * smoothstep(0.16, 0.04, abs(p.x));
+    col += mask * vec3(1.0, 0.93, 0.80) * halo * dustLane;
+  }
+
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;

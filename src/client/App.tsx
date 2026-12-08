@@ -87,6 +87,7 @@ export function App() {
   const [board, setBoard] = useState(false);
   const [ugc, setUgc] = useState<Ugc | null>(null);
   const [tutorial, setTutorial] = useState(false);
+  const [tutorialShots, setTutorialShots] = useState<[string, string, string] | undefined>(undefined);
   const [pan, setPan] = useState(0);
 
   // The scene lives outside React: created once, never re-rendered. Its callbacks go through
@@ -169,8 +170,19 @@ export function App() {
 
   const scene = () => sceneRef.current!;
 
+  // Capture the 3 real 3D onboarding photos once per open, instead of re-rendering every frame.
+  useEffect(() => {
+    if (!tutorial || splash) return;
+    try {
+      setTutorialShots(sceneRef.current?.captureTutorialShots());
+    } catch {
+      setTutorialShots(undefined);
+    }
+  }, [tutorial, splash]);
+
   const pickTool = (k: PartKind | null) => {
-    if (k && !ugc && init?.level.bannedParts?.includes(k)) return; // offline today
+    const active = ugc?.level ?? init?.level;
+    if (k && active?.bannedParts?.includes(k)) return; // offline today or blocked in builder
     // After a crash, escape, or timeout, picking a part goes straight back to building.
     if (k && phase === 'ended' && !win) reset();
     setTool(k);
@@ -283,7 +295,14 @@ export function App() {
 
   const editUgcLevel = (level: Level) => {
     setUgc((u) => u && { ...u, level, proof: null });
-    loadInto(level, scene().getParts());
+    const allowed = scene()
+      .getParts()
+      .filter((p) => !level.bannedParts?.includes(p.kind));
+    if (tool && level.bannedParts?.includes(tool)) {
+      setTool(null);
+      scene().setActiveTool(null);
+    }
+    loadInto(level, allowed);
   };
 
   handlers.current = {
@@ -431,9 +450,7 @@ export function App() {
         />
       )}
 
-      {tutorial && !splash && (
-        <TutorialModal shots={sceneRef.current?.captureTutorialShots()} onClose={closeTutorial} />
-      )}
+      {tutorial && !splash && <TutorialModal shots={tutorialShots} onClose={closeTutorial} />}
 
       {board && init && (
         <div className="modal-backdrop" onClick={() => setBoard(false)}>
