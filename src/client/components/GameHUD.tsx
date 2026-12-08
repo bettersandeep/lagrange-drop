@@ -26,7 +26,7 @@ const TIPS = [
   'You can bounce off Community Debris to bend your path and save budget.',
   'Deliver under the Par budget for a Gold medal and a higher leaderboard score.',
   'Moonlets curve trajectories gently. Pair one with a Solar Sail for tight turns.',
-  "Outside Earth's dashed blue gravity ring, your rocket glides straight through deep space.",
+  "Outside the planet's dashed blue gravity ring, your rocket glides straight through deep space.",
   "Pulsars push craft outward. Place one to stay clear of a planet's pull.",
   'Aerobrakes bleed off speed. Put one before the station to slow a fast approach.',
   'Drag empty space to tilt the camera and inspect the 3D orbital plane.',
@@ -217,7 +217,7 @@ export function GameHUD(p: Props) {
     <div className="hud">
       <header className="strip">
         <div className="flight-id">
-          <span className="flight-badge" title={p.level.theme ? `${p.level.theme.label}: ${p.level.theme.note}` : undefined}>
+          <span className={`flight-badge ${p.phase === 'flying' ? 'hide-flying-sm' : ''}`} title={p.level.theme ? `${p.level.theme.label}: ${p.level.theme.note}` : undefined}>
             {p.title}
           </span>
           {/* Last word only ("Mossy Meadow" -> "Meadow") so the plate never truncates. */}
@@ -232,7 +232,7 @@ export function GameHUD(p: Props) {
           <span
             ref={p.telemetryRef}
             className="badge"
-            style={{ display: 'none', color: 'var(--signal)', fontVariantNumeric: 'tabular-nums' }}
+            style={{ display: 'none', color: 'var(--signal)', fontVariantNumeric: 'tabular-nums', textTransform: 'none' }}
             aria-live="off"
           />
         </div>

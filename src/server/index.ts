@@ -331,7 +331,14 @@ app.post('/api/score', async (c) => {
     const kinds: Partial<Record<PartKind, number>> = {};
     for (const p of parts) kinds[p.kind] = (kinds[p.kind] ?? 0) + 1;
     await redis.hSet(runKey(scope.key), {
-      [username]: JSON.stringify({ score: breakdown.total, cost, time, kinds }),
+      [username]: JSON.stringify({
+        score: breakdown.total,
+        cost,
+        time,
+        kinds,
+        bonus: breakdown.bonus ?? 0,
+        bonusLabel: breakdown.bonusLabel ?? '',
+      }),
     });
   }
 
@@ -463,7 +470,14 @@ app.post('/api/comment', async (c) => {
 
   const raw = await redis.hGet(runKey(scope.key), username);
   if (!raw) return c.json<CommentResponse>({ ok: false, status: 'Deliver the parcel first, then share your card.' }, 400);
-  const run = JSON.parse(raw) as { score: number; cost: number; time: number; kinds: Partial<Record<PartKind, number>> };
+  const run = JSON.parse(raw) as {
+    score: number;
+    cost: number;
+    time: number;
+    kinds: Partial<Record<PartKind, number>>;
+    bonus?: number;
+    bonusLabel?: string;
+  };
 
   // One card per user per puzzle keeps threads clean.
   if (!(await redis.hSetNX(`commented:${scope.key}`, username, '1'))) {
@@ -497,6 +511,7 @@ app.post('/api/comment', async (c) => {
     `| **${run.score}** | #${zRank === undefined ? '?' : card - zRank} of ${card} | $${run.cost}M/$${level.budget}M USD${medal} | ${run.time.toFixed(1)}s | ${liveStreak(user)}d |`,
     '',
     `Parts: ${partsLine || 'none'}`,
+    ...(run.bonus ? ['', `Daily Bonus: ${run.bonusLabel} (+${run.bonus})`] : []),
     '',
     '^(Placements stay hidden so nobody gets spoiled. Can you beat it?)',
   ].join('\n');

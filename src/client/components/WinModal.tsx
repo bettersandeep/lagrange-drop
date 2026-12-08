@@ -97,7 +97,7 @@ export function WinModal(p: Props) {
         )}
         {p.bouncedWrecks && p.bouncedWrecks.length > 0 && (
           <div className="badge warn" style={{ alignSelf: 'center', marginTop: 4 }}>
-            Ricocheted off {p.bouncedWrecks.slice(0, 2).join(', ')} (+40 style)
+            Ricocheted off {p.bouncedWrecks.slice(0, 2).join(', ')} (+{Math.min(p.bouncedWrecks.length, 2) * 40} style)
           </div>
         )}
 

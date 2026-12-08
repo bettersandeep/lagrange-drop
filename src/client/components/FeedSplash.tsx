@@ -38,7 +38,7 @@ export function FeedSplash({ init, onPlay }: Props) {
         )}
         {init.userBest != null && (
           <p className="splash-sub" style={{ color: 'var(--phosphor)', marginBottom: 10 }}>
-            Delivered today: {init.userBest.toLocaleString()} pts{init.userRank ? ` · Rank #${init.userRank}` : ''}
+            Your best: {init.userBest.toLocaleString()} pts{init.userRank ? ` · Rank #${init.userRank}` : ''}
           </p>
         )}
         <div className="splash-stats">
