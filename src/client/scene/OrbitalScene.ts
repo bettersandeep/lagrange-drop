@@ -199,11 +199,101 @@ interface PlanetSample {
   crater: number;
   /** 0..1 polar ice coverage. */
   cap: number;
+  /** Optional 0..1 arid/desert tint (used on real Earth for Sahara, Arabia, Outback, etc.). */
+  desert?: number;
 }
 
 type PlanetSampler = (n: THREE.Vector3) => PlanetSample;
 
-function planetSampler(seed: number): PlanetSampler {
+/** Simplified real-world Earth continent polygons in [lonDeg, latDeg] for accurate low-poly globe geography. */
+const EARTH_POLYGONS: readonly (readonly [number, number][])[] = [
+  // North & Central America (incl. Gulf Coast / Houston / Florida)
+  [[-166, 65], [-140, 70], [-95, 70], [-65, 60], [-55, 50], [-67, 44], [-76, 35], [-81, 25], [-84, 30], [-90, 29], [-97, 26], [-97, 19], [-88, 21], [-83, 10], [-78, 8], [-86, 12], [-105, 20], [-115, 32], [-124, 42], [-132, 55], [-152, 60]],
+  // Greenland
+  [[-52, 60], [-42, 60], [-20, 70], [-18, 81], [-45, 83], [-68, 77], [-55, 68]],
+  // South America
+  [[-78, 9], [-68, 11], [-50, 2], [-35, -6], [-39, -15], [-42, -23], [-54, -35], [-66, -42], [-68, -54], [-74, -52], [-72, -35], [-71, -18], [-81, -5]],
+  // Europe
+  [[-9, 37], [3, 42], [10, 44], [16, 40], [23, 38], [28, 41], [40, 46], [58, 52], [60, 68], [32, 70], [18, 69], [5, 60], [10, 54], [2, 51], [-5, 48], [-9, 43]],
+  // UK & Ireland
+  [[-10, 51], [-1, 50], [1, 53], [-3, 58], [-8, 55]],
+  // Africa
+  [[-17, 15], [-10, 32], [10, 37], [32, 31], [35, 22], [43, 12], [51, 12], [41, -2], [40, -15], [33, -26], [20, -35], [15, -26], [12, -12], [9, 4], [-5, 5], [-15, 11]],
+  // Madagascar
+  [[44, -25], [47, -25], [50, -14], [48, -12], [44, -20]],
+  // Arabia, India & Asia
+  [[35, 31], [42, 37], [52, 37], [60, 40], [60, 68], [95, 74], [140, 72], [170, 66], [160, 56], [142, 54], [135, 44], [129, 35], [121, 31], [116, 22], [108, 18], [108, 11], [103, 2], [99, 14], [91, 22], [86, 20], [80, 8], [77, 8], [73, 19], [68, 24], [58, 25], [55, 22], [59, 21], [52, 16], [44, 13], [36, 25]],
+  // Sri Lanka
+  [[79.5, 9.5], [81.8, 7.5], [80.5, 5.9], [79.5, 7.5]],
+  // Sumatra / Java
+  [[95, 5], [105, -6], [115, -8], [114, -9], [104, -7], [96, 1]],
+  // Borneo
+  [[109, 1], [117, 6], [118, 1], [115, -3], [110, -3]],
+  // Japan
+  [[130, 31], [136, 34], [141, 38], [145, 44], [141, 44], [137, 37], [131, 34]],
+  // Australia
+  [[114, -22], [124, -15], [136, -12], [142, -11], [153, -27], [150, -37], [140, -38], [130, -32], [115, -34], [113, -26]],
+  // New Zealand
+  [[167, -46], [173, -41], [178, -37], [174, -35], [171, -42], [166, -45]],
+];
+
+/** Point-in-polygon test in (lon, lat) degrees. */
+function inPoly(lon: number, lat: number, poly: readonly [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!;
+    const [xj, yj] = poly[j]!;
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Smooth elliptical climate lobe in (lon, lat) degrees. */
+const geoBlob = (lon: number, lat: number, cx: number, cy: number, rx: number, ry: number): number => {
+  const dx = (lon - cx) / rx;
+  const dy = (lat - cy) / ry;
+  return Math.exp(-(dx * dx + dy * dy));
+};
+
+/** Real-world Earth sampler with accurate continent positions, deserts, mountain belts, and polar caps. */
+function earthSampler(): PlanetSampler {
+  const detail = fbmField(42, 3);
+  return (n) => {
+    const lat = Math.asin(THREE.MathUtils.clamp(n.y, -1, 1)) * (180 / Math.PI);
+    const lon = Math.atan2(n.x, n.z) * (180 / Math.PI);
+    const antarctica = lat < -68 + 3.5 * Math.sin(lon * 0.06) + 2.5 * Math.cos(lon * 0.11);
+    let land = antarctica;
+    if (!land) {
+      for (let i = 0; i < EARTH_POLYGONS.length; i++) {
+        if (inPoly(lon, lat, EARTH_POLYGONS[i]!)) {
+          land = true;
+          break;
+        }
+      }
+    }
+    const relief = detail(n.x * 2.1, n.y * 2.1, n.z * 2.1);
+    const himalayas = geoBlob(lon, lat, 85, 31, 16, 7);
+    const andes = geoBlob(lon, lat, -70, -20, 5, 22);
+    const rockies = geoBlob(lon, lat, -110, 44, 8, 14);
+    const mountain = land ? Math.min(1, himalayas * 0.9 + andes * 0.7 + rockies * 0.55) : 0;
+    const desert = land
+      ? Math.min(
+          1,
+          geoBlob(lon, lat, 12, 23, 24, 10) * 1.15 + // Sahara
+            geoBlob(lon, lat, 46, 23, 13, 9) * 1.15 + // Arabia
+            geoBlob(lon, lat, 78, 41, 24, 9) * 0.95 + // Central Asia / Gobi
+            geoBlob(lon, lat, 131, -25, 13, 7) * 1.05 + // Australian Outback
+            geoBlob(lon, lat, -109, 31, 9, 7) * 0.75, // SW North America
+        )
+      : 0;
+    const cap = smooth(69, 77, Math.abs(lat) + relief * 3.5);
+    const e = land ? 0.18 + Math.max(0, relief) * 0.22 + mountain * 0.25 : -0.25;
+    return { e, mountain, valley: 0, crater: 0, cap, desert };
+  };
+}
+
+function planetSampler(seed: number, biome?: BiomeId): PlanetSampler {
+  if (biome === 'meadow') return earthSampler();
   const s = seed % 9973;
   const terrain = fbmField(s, 5);
   const ridges = fbmField(s + 31, 4);
@@ -270,17 +360,19 @@ function oceanMesh(R: number, color: number): THREE.Mesh {
  * Extruded continent & polar-cap shell with bold, non-uniform triangles sitting cleanly atop the ocean.
  * Drops underwater faces so only crisp raised 3D landmasses with deep shadowed coastal cliffs remain.
  */
-function planetGeometry(R: number, colors: BiomeColors, sample: PlanetSampler): THREE.BufferGeometry {
-  const full = sculpt(organicSphere(4, 0.11), R, (n) => {
+function planetGeometry(R: number, colors: BiomeColors, sample: PlanetSampler, isEarth = false): THREE.BufferGeometry {
+  const full = sculpt(organicSphere(4, isEarth ? 0.085 : 0.11), R, (n) => {
     const h = planetHeight(sample(n));
-    return h + (hash3(n.x, n.y, n.z) - 0.5) * 0.026;
+    return h + (hash3(n.x, n.y, n.z) - 0.5) * (isEarth ? 0.018 : 0.026);
   });
   const srcPos = full.getAttribute('position') as THREE.BufferAttribute;
   const keepPos: number[] = [];
   const keepCol: number[] = [];
-  const land = new THREE.Color(colors.planet);
-  const high = land.clone().lerp(new THREE.Color(colors.accent), 0.35);
-  const bevel = land.clone().multiplyScalar(0.72);
+  const land = new THREE.Color(isEarth ? 0x7bc943 : colors.planet);
+  const high = isEarth ? new THREE.Color(0xa2de52) : land.clone().lerp(new THREE.Color(colors.accent), 0.35);
+  const desertCol = new THREE.Color(0xe6d45e);
+  const coastCol = isEarth ? new THREE.Color(0x69b23a) : land.clone().multiplyScalar(0.84);
+  const bevel = isEarth ? new THREE.Color(0x8e8349) : land.clone().multiplyScalar(0.72);
   const snow = new THREE.Color(colors.clouds);
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
@@ -296,14 +388,20 @@ function planetGeometry(R: number, colors: BiomeColors, sample: PlanetSampler): 
     const la = a.length();
     const lb = b.length();
     const lc = c.length();
+    const under = (la < cutR ? 1 : 0) + (lb < cutR ? 1 : 0) + (lc < cutR ? 1 : 0);
     // Drop pure underwater triangles; keep land interior and crisp coastal bevel walls.
-    if (la < cutR && lb < cutR && lc < cutR) continue;
+    if (under === 3) continue;
     keepPos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
     mid.copy(a).add(b).add(c).normalize();
-    const { e, mountain, cap } = sample(mid);
-    const isBevel = la < cutR || lb < cutR || lc < cutR;
-    if (isBevel) col.copy(bevel);
-    else col.lerpColors(land, high, smooth(0.15, 0.65, e) * 0.7 + mountain * 0.3);
+    const { e, mountain, cap, desert = 0 } = sample(mid);
+    if (under === 2) col.copy(bevel);
+    else if (under === 1) {
+      col.copy(coastCol);
+      if (isEarth && desert > 0.15) col.lerp(desertCol, smooth(0.15, 0.9, desert) * 0.65);
+    } else {
+      col.lerpColors(land, high, smooth(0.15, 0.65, e) * 0.7 + mountain * 0.3);
+      if (isEarth && desert > 0.08) col.lerp(desertCol, smooth(0.15, 0.9, desert) * 0.78);
+    }
     col.lerp(snow, smooth(0.15, 0.75, cap));
     for (let k = 0; k < 3; k++) keepCol.push(col.r, col.g, col.b);
   }
@@ -1422,8 +1520,8 @@ const HIT_STOP = 0.22;
 /** Earth spin in rad/s on the feed splash and during flight. Build mode holds it at 0. */
 const SPLASH_SPIN = 0.1;
 const FLIGHT_SPIN = 0.14;
-/** previewTrajectory samples every 3rd step of 2.5 s at 120 Hz: about 101 points. */
-const PREVIEW_MAX_POINTS = 128;
+/** previewTrajectory samples every 3rd step of 5.5 s at 120 Hz: ~221 points. */
+const PREVIEW_MAX_POINTS = 240;
 
 /** Aurora / nebula ribbon colors per biome: [lower ribbon core, curtain tip, upper ribbon + nebula]. */
 const AURORA: Record<BiomeId, [number, number, number]> = {
@@ -1549,11 +1647,52 @@ void main() {
     col += mask * vec3(1.0, 0.93, 0.80) * halo * dustLane;
   }
 
+  // Distant Solar System backdrop (far sky dome, zero foreground clutter, hoverable!):
+  // 4. Sol (The Sun): aligned with the directional sun light (14, 22, 10) for physical lighting consistency.
+  {
+    vec3 c = normalize(vec3(14.0, 22.0, 10.0));
+    vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+    vec3 v = cross(c, u);
+    vec2 p = vec2(dot(d, u), dot(d, v));
+    float r = length(p);
+    float mask = smoothstep(-0.1, 0.2, dot(d, c));
+    float disc = smoothstep(0.030, 0.021, r);
+    float corona = exp(-r * r * 190.0) * 0.42 + exp(-r * r * 18.0) * 0.08;
+    float spikes = (exp(-abs(p.x) * 90.0) * exp(-abs(p.y) * 12.0) + exp(-abs(p.y) * 90.0) * exp(-abs(p.x) * 12.0)) * 0.28;
+    col += mask * (vec3(1.0, 0.97, 0.88) * disc * 1.1 + vec3(1.0, 0.82, 0.52) * (corona + spikes));
+  }
+  // 5. Distant Ringed Saturn: miniature jewel in the deep background sky.
+  {
+    vec3 c = normalize(vec3(-0.78, -0.22, 0.58));
+    vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+    vec3 v = cross(c, u);
+    vec2 p = vec2(dot(d, u), dot(d, v));
+    float mask = smoothstep(-0.1, 0.2, dot(d, c));
+    float ca = 0.91, sa = -0.41;
+    vec2 q = vec2(p.x * ca - p.y * sa, (p.x * sa + p.y * ca) * 3.4);
+    float body = smoothstep(0.015, 0.011, length(p));
+    float rq = length(q);
+    float ring = smoothstep(0.018, 0.022, rq) * smoothstep(0.036, 0.031, rq) * (1.0 - body * step(0.0, q.y));
+    float glowS = exp(-dot(p, p) * 900.0) * 0.14;
+    col += mask * (vec3(0.95, 0.86, 0.66) * body * 0.95 + vec3(0.92, 0.84, 0.70) * ring * 0.72 + vec3(0.95, 0.86, 0.68) * glowS);
+  }
+  // 6. Distant Mars: subtle rusty-vermilion dot in the far sky.
+  {
+    vec3 c = normalize(vec3(0.80, -0.26, 0.54));
+    vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), c));
+    vec3 v = cross(c, u);
+    vec2 p = vec2(dot(d, u), dot(d, v));
+    float mask = smoothstep(-0.1, 0.2, dot(d, c));
+    float body = smoothstep(0.010, 0.007, length(p));
+    float glowM = exp(-dot(p, p) * 1600.0) * 0.22;
+    col += mask * (vec3(0.92, 0.44, 0.28) * body * 0.95 + vec3(0.95, 0.50, 0.32) * glowM);
+  }
+
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
 
-/** Real deep-space galaxies rendered in SKY_FRAG and hoverable by pointer ray direction. */
+/** Real deep-space galaxies & distant solar bodies rendered in SKY_FRAG and hoverable by pointer ray. */
 const GALAXIES = [
   {
     id: 'gal:m31',
@@ -1578,6 +1717,30 @@ const GALAXIES = [
     subtitle: '31M LY · Edge-On Galaxy',
     badge: 'G',
     accent: '#fde68a',
+  },
+  {
+    id: 'sky:sol',
+    dir: new THREE.Vector3(14, 22, 10).normalize(),
+    title: 'Sol (The Sun)',
+    subtitle: '1 AU · G2V Main-Sequence Star',
+    badge: 'S',
+    accent: '#fcd34d',
+  },
+  {
+    id: 'sky:saturn',
+    dir: new THREE.Vector3(-0.78, -0.22, 0.58).normalize(),
+    title: 'Saturn',
+    subtitle: '9.5 AU · Ringed Gas Giant',
+    badge: 'P',
+    accent: '#f3d8a0',
+  },
+  {
+    id: 'sky:mars',
+    dir: new THREE.Vector3(0.8, -0.26, 0.54).normalize(),
+    title: 'Mars',
+    subtitle: '1.5 AU · Terrestrial Planet',
+    badge: 'P',
+    accent: '#f2744a',
   },
 ];
 
@@ -1624,6 +1787,21 @@ export class OrbitalScene {
   private aimYaw = 0;
   private aimHover = false;
   private readonly preview: THREE.Points;
+  private previewCount = 0;
+  private previewLocked = false;
+  // Live 3D placement ghost for the active part tool.
+  private ghostGroup: THREE.Group | null = null;
+  private ghostKind: PartKind | null = null;
+  private ghostRing: THREE.Mesh | null = null;
+  private ghostMats: THREE.Material[] = [];
+  // Cinematic docking shockwave ring & deep-space shooting star.
+  private readonly dockRing: THREE.Mesh;
+  private dockWave = 0;
+  private readonly meteor: THREE.Line;
+  private meteorTimer = 5.0;
+  private meteorLife = 0;
+  private readonly meteorPos = new THREE.Vector3();
+  private readonly meteorVel = new THREE.Vector3();
 
   // Level-dependent views.
   private planetPivot: THREE.Group | null = null;
@@ -1744,6 +1922,21 @@ export class OrbitalScene {
     this.preview.frustumCulled = false;
     this.scene.add(this.preview);
 
+    // Expanding golden-emerald shockwave ring for cinematic docking at the station.
+    this.dockRing = flatRing(0.45, 0.72, glow(0x38f5b8, 0.9));
+    this.dockRing.visible = false;
+    this.scene.add(this.dockRing);
+
+    // Subtle deep-space shooting star streak across the far sky dome.
+    const meteorGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    this.meteor = new THREE.Line(
+      meteorGeo,
+      new THREE.LineBasicMaterial({ color: 0xe6f8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    this.meteor.frustumCulled = false;
+    this.meteor.visible = false;
+    this.scene.add(this.meteor);
+
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
@@ -1751,6 +1944,8 @@ export class OrbitalScene {
     canvas.addEventListener('pointerleave', this.onPointerLeave);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     canvas.addEventListener('contextmenu', this.onContextMenu);
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
@@ -1806,6 +2001,7 @@ export class OrbitalScene {
 
   setActiveTool(kind: PartKind | null): void {
     this.tool = kind;
+    if (!kind && this.ghostGroup) this.ghostGroup.visible = false;
   }
 
   selectPart(id: string | null): void {
@@ -1877,6 +2073,7 @@ export class OrbitalScene {
     this.endFade = 0;
     this.insideFields.clear();
     this.preview.visible = false;
+    if (this.ghostGroup) this.ghostGroup.visible = false;
     this.selectPart(null);
     // Liftoff exhaust steam plume billowing off the coastal pad.
     const padPos = v3(this.level.launch.x, 0.1, this.level.launch.z);
@@ -1901,6 +2098,8 @@ export class OrbitalScene {
     this.result = null;
     this.hitStop = 0;
     this.endFade = 0;
+    this.dockWave = 0;
+    this.dockRing.visible = false;
     this.exhaust.clear();
     this.setPlanetSpin(0);
     this.placeRocketOnPad();
@@ -1917,6 +2116,7 @@ export class OrbitalScene {
       this.setHovered(null);
       this.drag = { kind: 'none' };
       this.preview.visible = false;
+      if (this.ghostGroup) this.ghostGroup.visible = false;
     } else if (this.mode === 'build') {
       this.setPlanetSpin(0);
       this.placeRocketOnPad();
@@ -1975,17 +2175,17 @@ export class OrbitalScene {
     };
 
     const meadow = biomeOf('meadow').colors;
-    const sample = planetSampler(2026);
+    const sample = planetSampler(2026, 'meadow');
 
     // Shot 1: Actual 3D Earth + LVM3 Rocket + Ion Gate + ISS Modular Station
     const s1 = renderOne(
       (s) => {
         const R = 1.65;
-        const pGeo = planetGeometry(R, meadow, sample);
+        const pGeo = planetGeometry(R, meadow, sample, true);
         const planet = new THREE.Mesh(pGeo, flat(0xffffff, { vertexColors: true, roughness: 0.78 }));
-        planet.add(oceanMesh(R, meadow.ocean));
+        planet.add(oceanMesh(R, 0x5ca8e6));
         planet.position.set(-3.1, -0.35, 0);
-        planet.rotation.set(0.25, 0.9, 0.25);
+        planet.rotation.set(0.22, -0.35, 0.22);
         s.add(planet);
 
         const rocket = buildRocket().group;
@@ -2099,6 +2299,8 @@ export class OrbitalScene {
     c.removeEventListener('pointerleave', this.onPointerLeave);
     c.removeEventListener('wheel', this.onWheel);
     c.removeEventListener('contextmenu', this.onContextMenu);
+    c.removeEventListener('webglcontextlost', this.onContextLost);
+    c.removeEventListener('webglcontextrestored', this.onContextRestored);
     for (const p of [this.exhaust, this.sparks, this.puffs]) p.dispose();
     disposeObject(this.scene);
     this.dotTex.dispose();
@@ -2181,10 +2383,11 @@ export class OrbitalScene {
     this.planetPivot.rotation.y = this.planetSpin;
     this.world.add(this.planetPivot);
     const R = level.planet.radius;
-    const sample = planetSampler(level.seed);
-    const planetGeo = planetGeometry(R, colors, sample);
+    const isEarth = level.biome === 'meadow';
+    const sample = planetSampler(level.seed, level.biome);
+    const planetGeo = planetGeometry(R, colors, sample, isEarth);
     this.planet = new THREE.Mesh(planetGeo, flat(0xffffff, { vertexColors: true, roughness: 0.78 }));
-    this.planet.add(oceanMesh(R, colors.ocean));
+    this.planet.add(oceanMesh(R, isEarth ? 0x5ca8e6 : colors.ocean));
     this.planet.add(planetProps(planetGeo, sample, level.seed, R, level.biome, colors));
     this.planet.rotation.z = 0.3;
     // Rotate the planet mesh around Y so the launch gantry sits on a coastal landmass overlooking
@@ -2339,14 +2542,17 @@ export class OrbitalScene {
     const geo = this.preview.geometry;
     // Hidden on the splash; skipping it there saves CPU in the feed.
     if (!this.level || this.mode !== 'build' || this.splash) return;
-    const path = previewTrajectory(this.simLevel(), this.parts, normalizeSpin(this.planetSpin)).path;
+    const sim = previewTrajectory(this.simLevel(), this.parts, normalizeSpin(this.planetSpin));
+    const path = sim.path;
     const n = Math.min(path.length / 2, PREVIEW_MAX_POINTS);
+    this.previewCount = n;
+    this.previewLocked = sim.outcome === 'delivered';
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     const col = geo.getAttribute('color') as THREE.BufferAttribute;
-    const c = new THREE.Color(0xfff1c9);
+    const c = new THREE.Color(this.previewLocked ? 0x38f5b8 : 0xfff1c9);
     for (let i = 0; i < n; i++) {
       pos.setXYZ(i, path[2 * i]!, 0.05, path[2 * i + 1]!);
-      const fade = 1 - i / n; // additive blending: darker = more transparent
+      const fade = 1 - (i / Math.max(n, 1)) * 0.82; // additive blending: darker = more transparent
       col.setXYZ(i, c.r * fade, c.g * fade, c.b * fade);
     }
     pos.needsUpdate = true;
@@ -2474,6 +2680,10 @@ export class OrbitalScene {
       if (res.outcome === 'delivered') {
         this.hitStop = HIT_STOP;
         this.shake = 0.15;
+        this.dockWave = 0.001;
+        this.dockRing.position.set(this.level!.station.x, 0.12, this.level!.station.z);
+        this.dockRing.scale.setScalar(0.6);
+        this.dockRing.visible = true;
       } else this.finishFlight();
     }
   }
@@ -2530,8 +2740,64 @@ export class OrbitalScene {
       spin.rotation.y += dt * 0.12;
       spin.rotation.x = Math.sin(t * 0.5) * 0.04; // gentle attitude rock
       spin.rotation.z = Math.sin(t * 0.37) * 0.03;
-      opacityOf(collar).opacity = 0.6 + 0.35 * Math.sin(t * 3);
+      const locked = this.mode === 'build' && this.previewLocked && !this.splash;
+      opacityOf(collar).opacity = locked ? 0.82 + 0.18 * Math.sin(t * 7) : 0.6 + 0.35 * Math.sin(t * 3);
+      collar.scale.setScalar(locked ? 1.15 + 0.14 * Math.sin(t * 7) : 1);
       lights.forEach((l, i) => (l.visible = (t * 1.2 - i * 0.25 + 4) % 1 < 0.3)); // sequential chase
+    }
+    // Marching wave along the build-mode trajectory dots (emerald when Target-Locked on the station).
+    if (this.preview.visible && this.previewCount > 0) {
+      const col = this.preview.geometry.getAttribute('color') as THREE.BufferAttribute;
+      const r = this.previewLocked ? 0.22 : 1.0;
+      const g = this.previewLocked ? 0.96 : 0.95;
+      const b = this.previewLocked ? 0.72 : 0.79;
+      for (let i = 0; i < this.previewCount; i++) {
+        const fade = 1 - (i / Math.max(this.previewCount, 1)) * 0.82;
+        const pulse = 0.66 + 0.34 * Math.sin(i * 0.42 - t * 7.5);
+        const k = fade * pulse;
+        col.setXYZ(i, r * k, g * k, b * k);
+      }
+      col.needsUpdate = true;
+    }
+    // Cinematic expanding golden-emerald shockwave on station docking.
+    if (this.dockWave > 0) {
+      this.dockWave += dt * 1.15;
+      if (this.dockWave >= 1) {
+        this.dockWave = 0;
+        this.dockRing.visible = false;
+      } else {
+        const ease = 1 - (1 - this.dockWave) ** 2;
+        this.dockRing.scale.setScalar(0.6 + ease * 6.2);
+        opacityOf(this.dockRing).opacity = (1 - this.dockWave) * 0.9;
+      }
+    }
+    // Deep-space shooting star every ~6-9 seconds across the far sky dome.
+    if (this.meteorLife > 0) {
+      this.meteorLife -= dt;
+      if (this.meteorLife <= 0) {
+        this.meteor.visible = false;
+      } else {
+        this.meteorPos.addScaledVector(this.meteorVel, dt);
+        const p = this.meteor.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const tail = this.tmpA.copy(this.meteorPos).addScaledVector(this.meteorVel, -0.09);
+        p.setXYZ(0, this.meteorPos.x, this.meteorPos.y, this.meteorPos.z);
+        p.setXYZ(1, tail.x, tail.y, tail.z);
+        p.needsUpdate = true;
+        const fade = Math.sin((this.meteorLife / 0.65) * Math.PI);
+        (this.meteor.material as THREE.LineBasicMaterial).opacity = Math.max(0, fade * 0.75);
+      }
+    } else {
+      this.meteorTimer -= dt;
+      if (this.meteorTimer <= 0) {
+        this.meteorTimer = 6 + Math.random() * 4;
+        this.meteorLife = 0.65;
+        const dir = this.tmpA.randomDirection();
+        if (dir.y > 0.25) dir.y = -Math.abs(dir.y);
+        this.meteorPos.copy(this.camera.position).addScaledVector(dir, 126);
+        const tan = this.tmpB.randomDirection().cross(dir).normalize();
+        this.meteorVel.copy(tan).multiplyScalar(68);
+        this.meteor.visible = true;
+      }
     }
     if (this.launchPad) {
       opacityOf(this.launchPad.arrow).opacity = this.mode === 'build' ? 0.35 + 0.25 * Math.sin(t * 3) : 0.12;
@@ -2704,6 +2970,7 @@ export class OrbitalScene {
     this.renderer.domElement.setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     this.setHovered(null);
+    if (this.ghostGroup) this.ghostGroup.visible = false;
 
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
@@ -2747,6 +3014,7 @@ export class OrbitalScene {
       this.aimHover = this.canEdit() && this.onAimKnob(p);
       this.setCursor(this.aimHover ? 'grab' : '');
       this.setHovered(this.hoverAt(p));
+      this.updateGhost(p);
       return;
     }
     prev.x = e.clientX;
@@ -2829,8 +3097,90 @@ export class OrbitalScene {
     if (e.pointerType !== 'mouse') return;
     this.setHovered(null);
     this.aimHover = false;
+    if (this.ghostGroup) this.ghostGroup.visible = false;
     if (this.drag.kind !== 'aim') this.setCursor('');
   };
+
+  private readonly onContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.renderer.setAnimationLoop(null);
+  };
+
+  private readonly onContextRestored = (): void => {
+    this.renderer.setAnimationLoop(this.frame);
+  };
+
+  /** Builds or swaps the translucent 3D placement ghost for the active part tool. */
+  private ensureGhost(kind: PartKind): void {
+    if (this.ghostKind === kind && this.ghostGroup) return;
+    if (this.ghostGroup) {
+      this.scene.remove(this.ghostGroup);
+      disposeObject(this.ghostGroup);
+    }
+    const view = buildPart(kind);
+    const g = view.group;
+    const mats: THREE.Material[] = [];
+    g.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const src = Array.isArray(o.material) ? o.material : [o.material];
+      const next = src.map((m) => {
+        const c = m.clone();
+        c.transparent = true;
+        c.opacity = Math.min(c.opacity ?? 1, 0.44);
+        c.depthWrite = false;
+        mats.push(c);
+        return c;
+      });
+      o.material = Array.isArray(o.material) ? next : next[0]!;
+    });
+    const ring = flatRing(0.88, 0.98, glow(0x38f5b8, 0.65));
+    ring.position.y = 0.03;
+    g.add(ring);
+    g.visible = false;
+    this.scene.add(g);
+    this.ghostGroup = g;
+    this.ghostKind = kind;
+    this.ghostRing = ring;
+    this.ghostMats = mats;
+  }
+
+  /** Checks whether `kind` can be cleanly placed at `p` (budget, clearance, obstacles). */
+  private canPlaceAt(p: THREE.Vector3, kind: PartKind): boolean {
+    const level = this.level;
+    if (!level) return false;
+    const r = Math.hypot(p.x, p.z);
+    if (r < level.planet.radius + 0.8 || r > level.bounds - 0.8) return false;
+    if (partsCost(this.parts) + PART_COSTS[kind] > level.budget) return false;
+    if (level.bannedParts?.includes(kind)) return false;
+    if (this.parts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < MIN_PART_GAP)) return false;
+    if (Math.hypot(level.station.x - p.x, level.station.z - p.z) < level.station.radius + 0.35) return false;
+    if (level.asteroids.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < a.radius + 0.5)) return false;
+    return true;
+  }
+
+  /** Updates the live 3D placement ghost position, tangent orientation, and valid/blocked tint. */
+  private updateGhost(p: THREE.Vector3 | null): void {
+    if (!p || !this.tool || !this.canEdit() || this.drag.kind !== 'none' || this.aimHover) {
+      if (this.ghostGroup) this.ghostGroup.visible = false;
+      return;
+    }
+    this.ensureGhost(this.tool);
+    const g = this.ghostGroup!;
+    g.visible = true;
+    g.position.set(p.x, 0.04, p.z);
+    const tangent = Math.atan2(p.x, -p.z);
+    const rot = ((Math.round(tangent / STEP_RAD) % 24) + 24) % 24;
+    g.rotation.y = yawOf(rot);
+    const valid = this.canPlaceAt(p, this.tool);
+    const tint = valid ? 0x38f5b8 : 0xff4b4b;
+    if (this.ghostRing) (this.ghostRing.material as THREE.MeshBasicMaterial).color.setHex(tint);
+    for (const m of this.ghostMats) {
+      if ('emissive' in m && m.emissive instanceof THREE.Color) {
+        m.emissive.setHex(valid ? PART_COLORS[this.tool] : 0xff2a2a);
+        (m as THREE.MeshStandardMaterial).emissiveIntensity = valid ? 0.35 : 0.7;
+      }
+    }
+  }
 
   private readonly onWheel = (e: WheelEvent): void => {
     if (this.splash) return;
