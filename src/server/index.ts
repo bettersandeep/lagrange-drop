@@ -556,6 +556,23 @@ app.post('/api/debris', async (c) => {
   return c.json({ debris });
 });
 
+async function ensureScoreThread(postId: `t3_${string}`, heading: string): Promise<`t1_${string}`> {
+  const key = `scorethread:${postId}`;
+  const existing = await redis.get(key);
+  if (existing && existing.startsWith('t1_')) return existing as `t1_${string}`;
+  const parent = await reddit.submitComment({
+    id: postId,
+    text: `${heading} - **Flight Logs & Scores**\n\nAll spoiler-safe Flight Logs are posted as replies below. Discuss your orbital route and compare budgets!`,
+  });
+  try {
+    await parent.distinguish(true);
+  } catch (err) {
+    console.warn('distinguish score thread failed', err);
+  }
+  await redis.set(key, parent.id);
+  return parent.id as `t1_${string}`;
+}
+
 app.post('/api/comment', async (c) => {
   const username = requireUser();
   const postId = context.postId ?? fail(400, 'No post in context');
@@ -615,8 +632,9 @@ app.post('/api/comment', async (c) => {
   ].join('\n');
 
   try {
-    await reddit.submitComment({ id: postId, text });
-    return c.json<CommentResponse>({ ok: true, status: 'Blueprint card posted!' });
+    const threadId = await ensureScoreThread(postId, heading);
+    await reddit.submitComment({ id: threadId, text });
+    return c.json<CommentResponse>({ ok: true, status: 'Flight log posted to thread!' });
   } catch (err) {
     console.warn('submitComment failed', err);
     await redis.hDel(`commented:${scope.key}`, [username]);
