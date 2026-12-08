@@ -3426,17 +3426,31 @@ export class OrbitalScene {
         data: { title: name, subtitle, badge: name.charAt(0).toUpperCase(), accent: hexOf(biomeOf(this.level.biome).colors.planet) },
       };
     }
-    // 7. Deep-space spiral galaxy easter eggs (match ray direction against sky dome galaxies)
+    // 7. Deep-space spiral galaxies & biome-aware host star / neighboring planets on the sky dome
     const rayDir = this.raycaster.ray.direction;
+    const biome = this.level.biome;
     for (const g of GALAXIES) {
       if (rayDir.dot(g.dir) > 0.985) {
         const gp = this.camera.position.clone().addScaledVector(g.dir, 60);
+        let { title, subtitle, badge, accent } = g;
+        if (biome === 'coral') {
+          if (g.id === 'sky:sol') [title, subtitle] = ['Kepler-22', '0.85 AU · G5V Host Star'];
+          else if (g.id === 'sky:saturn') [title, subtitle] = ['Kepler-22 Outer Giant', 'Exoplanet · Ringed World'];
+          else if (g.id === 'sky:mars') [title, subtitle] = ['Cygnus OB2', '5,000 LY · Star Cluster'];
+        } else if (biome === 'glacier' || biome === 'ember') {
+          if (g.id === 'sky:sol') subtitle = '5.2 AU · G2V Main-Sequence Star';
+          else if (g.id === 'sky:mars') [title, subtitle, accent] = ['Jupiter', 'Jovian Host Planet', '#e8a87c'];
+        } else if (biome === 'candy') {
+          if (g.id === 'sky:sol') subtitle = '9.5 AU · G2V Main-Sequence Star';
+          else if (g.id === 'sky:saturn') subtitle = 'Host Ringed Gas Giant';
+          else if (g.id === 'sky:mars') [title, subtitle, accent] = ['Titan', 'Saturnian Moon · Haze World', '#eab676'];
+        }
         return {
           id: g.id,
           wx: gp.x,
           wy: gp.y,
           wz: gp.z,
-          data: { title: g.title, subtitle: g.subtitle, badge: g.badge, accent: g.accent },
+          data: { title, subtitle, badge, accent },
         };
       }
     }
