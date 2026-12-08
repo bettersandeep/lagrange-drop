@@ -99,6 +99,8 @@ export interface OrbitalSceneCallbacks {
   onTelemetry?: (t: { time: number; speed: number } | null) => void;
   /** Fired when a tap to place a part is blocked (so the HUD can show a brief reason). */
   onBlockedPlace?: (reason: string) => void;
+  /** Fired for cinematic flight callouts like asteroid near-misses or booster separation. */
+  onFlightCallout?: (text: string) => void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1189,7 +1191,7 @@ const ogive = (r: number, y0: number, len: number): [number, number][] =>
     return [r * (1 - t * t) ** 0.75, y0 + t * len];
   });
 
-function buildRocket(): { group: THREE.Group; flame: THREE.Mesh } {
+function buildRocket(): { group: THREE.Group; flame: THREE.Mesh; boosters: { mesh: THREE.Group; side: number; homeZ: number }[] } {
   // Local +X is forward. A slender two-stage launcher with twin S200-style strap-on boosters:
   // porcelain core, graphite interstage rings, an orangered livery band, an ogive payload fairing,
   // and a dark metal engine bell with a white-amber mach-diamond plume.
@@ -1211,7 +1213,8 @@ function buildRocket(): { group: THREE.Group; flame: THREE.Mesh } {
   group.add(core, tip, ring(-0.3, R + 0.003, 0.03, graphite), ring(0.06, R + 0.003, 0.025, graphite), ring(0.43, R + 0.006, 0.03, graphite), ring(0.24, R + 0.002, 0.04, orangered));
   const engine = new THREE.Mesh(lathe([[0.032, -0.32], [0.042, -0.36], [0.07, -0.42]]), bell);
   group.add(engine);
-  // Twin solid strap-ons flanking the lower core.
+  // Twin solid strap-ons flanking the lower core (jettisoned cleanly right after gravity turn).
+  const boosters: { mesh: THREE.Group; side: number; homeZ: number }[] = [];
   for (const s of [1, -1]) {
     const booster = new THREE.Group();
     booster.add(
@@ -1219,8 +1222,10 @@ function buildRocket(): { group: THREE.Group; flame: THREE.Mesh } {
       ring(-0.28, 0.05, 0.025, graphite),
       new THREE.Mesh(lathe([[0.02, -0.3], [0.026, -0.32], [0.036, -0.35]], 12), bell),
     );
-    booster.position.z = s * (R + 0.05);
+    const homeZ = s * (R + 0.05);
+    booster.position.z = homeZ;
     group.add(booster);
+    boosters.push({ mesh: booster, side: s, homeZ });
   }
   // Plume: amber outer cone, white-hot core, mach diamonds, and a warm bloom at the bell. All hide with the flame.
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.55, 14), glow(0xffb347, 0.75));
@@ -1240,7 +1245,7 @@ function buildRocket(): { group: THREE.Group; flame: THREE.Mesh } {
   flame.add(bloom);
   group.add(flame);
   enlarge(group, ROCKET_SCALE);
-  return { group, flame };
+  return { group, flame, boosters };
 }
 
 /** Top face of the launch deck in pad space (see buildLaunchPad). */
@@ -1794,6 +1799,11 @@ export class OrbitalScene {
   private readonly puffs: Particles;
   private readonly rocket: THREE.Group;
   private readonly flame: THREE.Mesh;
+  private readonly boosters: { mesh: THREE.Group; parent: THREE.Object3D; side: number; homeZ: number; vel: THREE.Vector3; life: number }[] = [];
+  private boostersDetached = false;
+  // Near-miss slow-mo Director events scanned on launch.
+  private nearMisses: { step: number; label: string; fired: boolean }[] = [];
+  private slowMo = 0;
   private readonly selection: THREE.Mesh;
   private readonly aim: THREE.Group;
   private readonly aimKnob: THREE.Group;
@@ -1900,6 +1910,9 @@ export class OrbitalScene {
     const rocket = buildRocket();
     this.rocket = rocket.group;
     this.flame = rocket.flame;
+    for (const b of rocket.boosters) {
+      this.boosters.push({ mesh: b.mesh, parent: b.mesh.parent!, side: b.side, homeZ: b.homeZ, vel: new THREE.Vector3(), life: 0 });
+    }
     // Hull points in rocket space (flame hidden, as on the pad), for seating it on the deck.
     this.flame.visible = false;
     this.rocket.updateMatrixWorld(true);
@@ -2090,7 +2103,31 @@ export class OrbitalScene {
     this.eventIndex = 0;
     this.hitStop = 0;
     this.endFade = 0;
+    this.slowMo = 0;
+    this.resetBoosters();
     this.insideFields.clear();
+    // Pre-scan flight path for close asteroid near-misses (< 0.42u clearance) so the Flight Director
+    // can punch in with 0.35x slow-mo and a callout!
+    this.nearMisses = [];
+    const path = this.result.path;
+    const totalPts = path.length / 2;
+    for (let ai = 0; ai < this.level.asteroids.length; ai++) {
+      const a = this.level.asteroids[ai]!;
+      let bestStep = -1;
+      let bestClear = 0.42;
+      for (let i = 15; i < totalPts; i++) {
+        const cl = Math.hypot(path[2 * i]! - a.x, path[2 * i + 1]! - a.z) - a.radius;
+        if (cl > 0.04 && cl < bestClear) {
+          bestClear = cl;
+          bestStep = i;
+        }
+      }
+      if (bestStep >= 0) {
+        const name = ASTEROID_NAMES[(this.level.seed + ai) % ASTEROID_NAMES.length]!;
+        this.nearMisses.push({ step: bestStep, label: `NEAR MISS · ${name} (${(bestClear * 1.2).toFixed(1)} km)`, fired: false });
+      }
+    }
+    sfx.resetOrbitMelody();
     this.preview.visible = false;
     if (this.ghostGroup) this.ghostGroup.visible = false;
     if (this.lastTrail) this.lastTrail.visible = false;
@@ -2120,8 +2157,11 @@ export class OrbitalScene {
     this.result = null;
     this.hitStop = 0;
     this.endFade = 0;
+    this.slowMo = 0;
+    this.resetBoosters();
     this.dockWave = 0;
     this.dockRing.visible = false;
+    this.fitCamera();
     this.cb.onTelemetry?.(null);
     if (this.lastTrail) this.lastTrail.visible = !this.splash;
     this.exhaust.clear();
@@ -2404,6 +2444,47 @@ export class OrbitalScene {
     soiRing.position.y = -0.02;
     this.world.add(soiRing);
 
+    // S3 Daily Physics Anomaly visuals on the orbital plane.
+    if (level.anomaly?.kind === 'gravity-inversion') {
+      const rMin = level.anomaly.x ?? 10.5;
+      const rMax = level.anomaly.z ?? 13.5;
+      const band = flatRing(rMin, rMax, glow(0xa78bfa, 0.08));
+      band.position.y = -0.03;
+      const inner = dashedCircle(rMin, 0xa78bfa, 0.4);
+      const outer = dashedCircle(rMax, 0xa78bfa, 0.4);
+      inner.position.y = outer.position.y = -0.025;
+      this.world.add(band, inner, outer);
+    } else if (level.anomaly?.kind === 'solar-wind') {
+      const wx = level.anomaly.x ?? 0.45;
+      const wz = level.anomaly.z ?? -0.18;
+      const ang = Math.atan2(wz, wx);
+      const windMat = new THREE.LineBasicMaterial({ color: 0xfcd34d, transparent: true, opacity: 0.16, depthWrite: false });
+      for (let i = -3; i <= 3; i++) {
+        const perp = i * 4.2;
+        const px = -Math.sin(ang) * perp;
+        const pz = Math.cos(ang) * perp;
+        const dx = Math.cos(ang) * 14;
+        const dz = Math.sin(ang) * 14;
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([v3(px - dx, -0.03, pz - dz), v3(px + dx, -0.03, pz + dz)]),
+          windMat,
+        );
+        this.world.add(line);
+      }
+    } else if (level.anomaly?.kind === 'eclipse') {
+      // Dark umbral shadow cone behind the planet opposite the Sun (14, 22, 10).
+      const shLen = level.bounds;
+      const shadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(level.planet.radius * 2.1, shLen),
+        new THREE.MeshBasicMaterial({ color: 0x05070d, transparent: true, opacity: 0.48, depthWrite: false }),
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      const sunAng = Math.atan2(-10, -14);
+      shadow.rotation.z = -sunAng + Math.PI / 2;
+      shadow.position.set(Math.cos(sunAng) * (shLen * 0.5), -0.015, Math.sin(sunAng) * (shLen * 0.5));
+      this.world.add(shadow);
+    }
+
     // Planet: fine-faceted low-poly sphere (seas, reefs, beaches, ridged highlands, craters, ice
     // caps) with biome props planted on land so they spin with it. Disposed via disposeObject.
     this.planetPivot = new THREE.Group();
@@ -2638,6 +2719,9 @@ export class OrbitalScene {
     if (e.type === 'ring' || e.type === 'sail' || e.type === 'debris') {
       this.squash = 1;
       haptic(10);
+      if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        this.slowMo = Math.max(this.slowMo, 0.22);
+      }
     }
     const pv = e.ref ? this.partViews.get(e.ref) : undefined;
     if (pv) pv.pulse = 1;
@@ -2648,8 +2732,58 @@ export class OrbitalScene {
   private tmpB = new THREE.Vector3();
   private tmpC = new THREE.Color();
 
+  /** Re-attaches the twin solid strap-on boosters cleanly to the core launcher. */
+  private resetBoosters(): void {
+    this.boostersDetached = false;
+    for (const b of this.boosters) {
+      if (b.mesh.parent !== b.parent) b.parent.add(b.mesh);
+      b.mesh.position.set(0, 0, b.homeZ);
+      b.mesh.rotation.set(0, 0, 0);
+      b.mesh.scale.setScalar(1);
+      b.mesh.visible = true;
+      b.life = 0;
+    }
+  }
+
+  /** Jettisons the twin strap-on boosters outward with a cold-gas puff right after gravity turn. */
+  private detachBoosters(fwdX: number, fwdZ: number): void {
+    this.boostersDetached = true;
+    // Right vector in XZ plane for local +Z of the rocket (rotated by rocketYaw around +Y).
+    const rightX = Math.sin(this.rocketYaw);
+    const rightZ = Math.cos(this.rocketYaw);
+    for (const b of this.boosters) {
+      this.scene.attach(b.mesh);
+      b.vel.set(rightX * b.side * 1.45 - fwdX * 1.15, -0.35, rightZ * b.side * 1.45 - fwdZ * 1.15);
+      b.life = 1.45;
+      for (let i = 0; i < 4; i++) {
+        this.puffs.emit(
+          b.mesh.position,
+          this.tmpB.set(rightX * b.side * (0.7 + Math.random() * 0.6), (Math.random() - 0.5) * 0.4, rightZ * b.side * (0.7 + Math.random() * 0.6)),
+          this.tmpC.set(0xf5f4f0),
+          0.35 + Math.random() * 0.25,
+          0.22 + Math.random() * 0.14,
+        );
+      }
+    }
+    sfx.playStageSep();
+  }
+
   private updateFlight(dt: number): void {
     const res = this.result!;
+    // Drift & tumble jettisoned twin boosters cleanly in world space.
+    for (const b of this.boosters) {
+      if (b.life <= 0) continue;
+      b.life -= dt;
+      if (b.life <= 0) {
+        b.mesh.visible = false;
+      } else {
+        b.mesh.position.addScaledVector(b.vel, dt);
+        b.mesh.rotation.y += b.side * dt * 2.4;
+        b.mesh.rotation.z += b.side * dt * 1.7;
+        const s = Math.min(1, b.life / 0.45);
+        b.mesh.scale.setScalar(s);
+      }
+    }
     if (this.mode === 'ended') {
       if (res.outcome === 'delivered') {
         this.endFade = Math.min(1, this.endFade + dt * 2.5);
@@ -2664,8 +2798,21 @@ export class OrbitalScene {
       return;
     }
 
-    this.playStep = Math.min(this.playStep + dt * HZ, res.steps);
+    const timeScale = this.slowMo > 0 ? 0.35 : 1;
+    if (this.slowMo > 0) this.slowMo = Math.max(0, this.slowMo - dt);
+    this.playStep = Math.min(this.playStep + dt * HZ * timeScale, res.steps);
     const step = this.playStep;
+
+    // Trigger Flight Director asteroid near-miss slow-mo punch-in.
+    for (const nm of this.nearMisses) {
+      if (!nm.fired && step >= nm.step) {
+        nm.fired = true;
+        this.slowMo = 0.42;
+        this.shake = Math.max(this.shake, 0.14);
+        sfx.playNearMiss();
+        this.cb.onFlightCallout?.(nm.label);
+      }
+    }
 
     while (this.eventIndex < res.events.length && res.events[this.eventIndex]!.step <= step) {
       const e = res.events[this.eventIndex++]!;
@@ -2704,9 +2851,10 @@ export class OrbitalScene {
       } else if (!inside) this.insideFields.delete(p.id);
     }
 
-    // Exhaust trail out of the nozzle.
+    // Exhaust trail out of the nozzle + twin SRB booster separation right after gravity turn!
     const fwdX = Math.cos(this.rocketYaw);
     const fwdZ = -Math.sin(this.rocketYaw);
+    if (!this.boostersDetached && step >= 46) this.detachBoosters(fwdX, fwdZ);
     for (let i = 0; i < 3; i++) {
       this.tmpA.set(this.rocketPos.x - fwdX * 0.5, (Math.random() - 0.5) * 0.08, this.rocketPos.z - fwdZ * 0.5);
       this.tmpB.set(-fwdX * 2 + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.5, -fwdZ * 2 + (Math.random() - 0.5) * 0.8);
@@ -2761,6 +2909,10 @@ export class OrbitalScene {
     const p = this.rocketPos;
     if (res.outcome === 'delivered') {
       this.clearLastTrail();
+      if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        this.cam.tAz += 0.55;
+        this.cam.tDist = Math.max(this.cam.fit * 0.45, this.cam.tDist * 0.86);
+      }
       for (let i = 0; i < 160; i++) {
         this.tmpB.randomDirection().multiplyScalar(3 + Math.random() * 5);
         this.tmpC.setHSL(0.1 + Math.random() * 0.06, 1, 0.5 + Math.random() * 0.3);
@@ -2818,17 +2970,26 @@ export class OrbitalScene {
       collar.scale.setScalar(locked ? 1.15 + 0.14 * Math.sin(t * 7) : 1);
       lights.forEach((l, i) => (l.visible = (t * 1.2 - i * 0.25 + 4) % 1 < 0.3)); // sequential chase
     }
-    // Marching wave along the build-mode trajectory dots (emerald when Target-Locked on the station).
+    // Marching wave along the build-mode trajectory dots (dims inside Eclipse shadow).
     if (this.preview.visible && this.previewCount > 0) {
+      const pos = this.preview.geometry.getAttribute('position') as THREE.BufferAttribute;
       const col = this.preview.geometry.getAttribute('color') as THREE.BufferAttribute;
-      const r = this.previewLocked ? 0.22 : 1.0;
-      const g = this.previewLocked ? 0.96 : 0.95;
-      const b = this.previewLocked ? 0.72 : 0.79;
+      const eclipse = this.level?.anomaly?.kind === 'eclipse';
+      const sunDx = -14 / Math.hypot(14, 10);
+      const sunDz = -10 / Math.hypot(14, 10);
+      const shadowHalfW = (this.level?.planet.radius ?? 3) * 1.05;
       for (let i = 0; i < this.previewCount; i++) {
         const fade = 1 - (i / Math.max(this.previewCount, 1)) * 0.82;
         const pulse = 0.66 + 0.34 * Math.sin(i * 0.42 - t * 7.5);
-        const k = fade * pulse;
-        col.setXYZ(i, r * k, g * k, b * k);
+        let k = fade * pulse;
+        if (eclipse) {
+          const px = pos.getX(i);
+          const pz = pos.getZ(i);
+          const along = px * sunDx + pz * sunDz;
+          const across = Math.abs(-px * sunDz + pz * sunDx);
+          if (along > 0 && across < shadowHalfW) k *= 0.1;
+        }
+        col.setXYZ(i, k, 0.95 * k, 0.79 * k);
       }
       col.needsUpdate = true;
     }
@@ -3365,7 +3526,7 @@ export class OrbitalScene {
         wz: d.z,
         data: {
           title: d.isStarter ? d.user : `u/${d.user}`,
-          subtitle: d.isStarter ? 'Orbital Probe' : variantLabel,
+          subtitle: d.isStarter ? 'Orbital Probe' : d.epitaph ? `${variantLabel} · "${d.epitaph}"` : variantLabel,
           badge: d.user.charAt(0).toUpperCase(),
           avatarUrl: d.avatarUrl,
           accent: look.accent,

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { autoCauseOfDeath, buildAttemptRow } from '../shared/flightLog';
 import { partsCost, scoreRun } from '../shared/physics';
 import type {
+  AttemptRow,
   CommunityDebris,
   InitResponse,
   Level,
-  Outcome,
   Part,
   PartKind,
   ScoreBreakdown,
@@ -25,6 +26,8 @@ interface Win {
   time: number;
   breakdown: ScoreBreakdown;
   bouncedWrecks: string[];
+  attempts: AttemptRow[];
+  kinds: Partial<Record<PartKind, number>>;
   response: ScoreResponse | null;
   error: string | null;
 }
@@ -46,12 +49,6 @@ interface Handlers {
 
 const KINDS = Object.keys(PART_INFO) as PartKind[];
 
-const OUTCOME_MSG: Record<Exclude<Outcome, 'delivered'>, string> = {
-  crashed: 'Crashed. Adjust your parts and try again.',
-  escaped: 'Lost to deep space. Try a different angle.',
-  timeout: 'Out of time. Find a faster route.',
-};
-
 const MAX_CLIENT_DEBRIS = 40;
 const addUnique = (list: CommunityDebris[], d: CommunityDebris) =>
   list.some((x) => x.id === d.id)
@@ -71,6 +68,9 @@ export function App() {
   const [phase, setPhase] = useState<Phase>('build');
   const [parts, setParts] = useState<Part[]>([]);
   const partCountRef = useRef(0);
+  const undoStack = useRef<Part[][]>([]);
+  const redoStack = useRef<Part[][]>([]);
+  const lastPartsRef = useRef<Part[]>([]);
   const [selected, setSelected] = useState<Part | null>(null);
   const [tool, setTool] = useState<PartKind | null>(null);
   const [community, setCommunity] = useState<CommunityDebris[]>([]);
@@ -86,6 +86,7 @@ export function App() {
   const [tutorial, setTutorial] = useState(false);
   const [tutorialShots, setTutorialShots] = useState<[string, string, string] | undefined>(undefined);
   const [pan, setPan] = useState(0);
+  const [attempts, setAttempts] = useState<AttemptRow[]>([]);
   const telemetryRef = useRef<HTMLSpanElement>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -117,6 +118,11 @@ export function App() {
         setStatus(reason);
         if (toastTimer.current) window.clearTimeout(toastTimer.current);
         toastTimer.current = window.setTimeout(() => setStatus((s) => (s === reason ? null : s)), 2000);
+      },
+      onFlightCallout: (text) => {
+        setStatus(text);
+        if (toastTimer.current) window.clearTimeout(toastTimer.current);
+        toastTimer.current = window.setTimeout(() => setStatus((s) => (s === text ? null : s)), 1600);
       },
     });
     sceneRef.current = scene;
@@ -254,11 +260,13 @@ export function App() {
       .catch(() => undefined); // Daily cap or offline: the wreck just does not persist.
   };
 
-  const submitScore = (r: SimResult) => {
+  const submitScore = (r: SimResult, nextAttempts: AttemptRow[]) => {
     const level = init!.level;
     const flown = scene().getParts();
     const cost = partsCost(flown);
     const breakdown = scoreRun(level, flown, r);
+    const kinds: Partial<Record<PartKind, number>> = {};
+    for (const p of flown) kinds[p.kind] = (kinds[p.kind] ?? 0) + 1;
     const allDebris = [...level.debris, ...community];
     const bouncedWrecks = Array.from(
       new Set(
@@ -271,7 +279,7 @@ export function App() {
           .filter((x): x is string => x !== null),
       ),
     );
-    setWin({ cost, time: r.time, breakdown, bouncedWrecks, response: null, error: null });
+    setWin({ cost, time: r.time, breakdown, bouncedWrecks, attempts: nextAttempts, kinds, response: null, error: null });
     api
       .submitScore({
         dateKey: level.dayKey,
@@ -334,6 +342,9 @@ export function App() {
   handlers.current = {
     partsChange: (p) => {
       const added = p.length > partCountRef.current;
+      undoStack.current = [...undoStack.current, lastPartsRef.current].slice(-30);
+      redoStack.current = [];
+      lastPartsRef.current = p;
       partCountRef.current = p.length;
       setParts(p);
       setStatus(null);
@@ -346,14 +357,19 @@ export function App() {
     },
     simEnd: (r) => {
       setPhase('ended');
+      const activeLevel = ugc?.level ?? init!.level;
+      const flown = scene().getParts();
+      const row = buildAttemptRow(activeLevel, r);
+      const nextAttempts = [...attempts, row].slice(-6);
+      setAttempts(nextAttempts);
       if (ugc) {
         if (r.outcome === 'delivered') {
-          setUgc({ ...ugc, proof: scene().getParts() });
+          setUgc({ ...ugc, proof: flown });
           setStatus('Delivered. Your course is verified solvable.');
-        } else setStatus(OUTCOME_MSG[r.outcome]);
-      } else if (r.outcome === 'delivered') submitScore(r);
+        } else setStatus(`${autoCauseOfDeath(activeLevel, flown, r)}. Adjust parts and retry.`);
+      } else if (r.outcome === 'delivered') submitScore(r, nextAttempts);
       else {
-        setStatus(OUTCOME_MSG[r.outcome]);
+        setStatus(`${autoCauseOfDeath(activeLevel, flown, r)}. Adjust parts and retry.`);
         dropDebris();
       }
     },
@@ -365,9 +381,37 @@ export function App() {
     },
     key: (e) => {
       const t = e.target;
-      if (splash || !init || win || board || tutorial || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (splash || !init || win || board || tutorial || e.altKey) return;
       if (t instanceof HTMLInputElement || (t instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter'))) return;
       const k = e.key.toLowerCase();
+      // Undo / Redo (Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, Ctrl+Y) in Build Mode.
+      if ((e.metaKey || e.ctrlKey) && phase === 'build') {
+        if (k === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          const prev = undoStack.current.pop();
+          if (prev) {
+            redoStack.current.push(lastPartsRef.current);
+            lastPartsRef.current = prev;
+            partCountRef.current = prev.length;
+            setParts(prev);
+            scene().setParts(prev);
+          }
+          return;
+        }
+        if ((k === 'z' && e.shiftKey) || k === 'y') {
+          e.preventDefault();
+          const next = redoStack.current.pop();
+          if (next) {
+            undoStack.current.push(lastPartsRef.current);
+            lastPartsRef.current = next;
+            partCountRef.current = next.length;
+            setParts(next);
+            scene().setParts(next);
+          }
+          return;
+        }
+      }
+      if (e.metaKey || e.ctrlKey) return;
       const n = Number(k);
       if (k === ' ') {
         e.preventDefault();
@@ -470,6 +514,8 @@ export function App() {
           time={win.time}
           breakdown={win.breakdown}
           bouncedWrecks={win.bouncedWrecks}
+          attempts={win.attempts}
+          kinds={win.kinds}
           response={win.response}
           error={win.error}
           leaderboard={init.leaderboard}

@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import type { CommentResponse, LeaderboardEntry, Level, ScoreBreakdown, ScoreResponse } from '../../shared/types';
+import { formatAttemptRow, formatFlightLog } from '../../shared/flightLog';
+import { biomeOf } from '../../shared/levelGen';
+import type { AttemptRow, CommentResponse, LeaderboardEntry, Level, PartKind, ScoreBreakdown, ScoreResponse } from '../../shared/types';
 
 export function LeaderboardTable({ rows, me }: { rows: LeaderboardEntry[]; me: string | null }) {
   if (rows.length === 0) return <p className="muted">No deliveries yet. Be the first!</p>;
@@ -29,6 +31,8 @@ interface Props {
   breakdown: ScoreBreakdown;
   /** Community wrecks or historic probes bounced off during this run. */
   bouncedWrecks?: string[];
+  attempts?: AttemptRow[];
+  kinds?: Partial<Record<PartKind, number>>;
   response: ScoreResponse | null;
   error: string | null;
   leaderboard: LeaderboardEntry[];
@@ -41,6 +45,7 @@ interface Props {
 
 export function WinModal(p: Props) {
   const [comment, setComment] = useState<{ busy: boolean; res: CommentResponse | null }>({ busy: false, res: null });
+  const [copied, setCopied] = useState(false);
   const b = p.response?.breakdown ?? p.breakdown;
   const medal = medalOf(p.cost, p.level.par);
   const pending = !p.response && !p.error;
@@ -48,6 +53,31 @@ export function WinModal(p: Props) {
   const share = async () => {
     setComment({ busy: true, res: null });
     setComment({ busy: false, res: await p.onComment() });
+  };
+
+  const copyLog = async () => {
+    const header = p.isUgc
+      ? `Lagrange Drop · Custom Orbit`
+      : `Lagrange Drop - Day #${p.level.dayNumber} · ${biomeOf(p.level.biome).name}`;
+    const text = formatFlightLog({
+      header,
+      attempts: p.attempts ?? [],
+      score: b.total,
+      cost: p.cost,
+      par: p.level.par,
+      time: p.time,
+      kinds: p.kinds ?? {},
+      bonus: b.bonus,
+      bonusLabel: b.bonusLabel,
+      assistedBy: p.bouncedWrecks,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked in sandboxed iframe.
+    }
   };
 
   return (
@@ -90,6 +120,11 @@ export function WinModal(p: Props) {
           base {b.base} + saved {b.budgetSaved} + speed {b.speed} + style {b.style}
           {b.bonus ? ` + bonus ${b.bonus}` : ''}
         </div>
+        {(p.response?.parBreaker || (!p.isUgc && p.level.par > 0 && p.cost < p.level.par)) && (
+          <div className="badge ok" style={{ alignSelf: 'center', marginTop: 4 }}>
+            PAR BREAKER · Beat today&apos;s ${p.level.par}M par!
+          </div>
+        )}
         {b.bonus && b.bonusLabel && (
           <div className="badge ok" style={{ alignSelf: 'center', marginTop: 4 }}>
             +{b.bonus} Daily Bonus · {b.bonusLabel}
@@ -101,18 +136,42 @@ export function WinModal(p: Props) {
           </div>
         )}
 
+        {p.attempts && p.attempts.length > 0 && (
+          <pre
+            className="panel"
+            style={{
+              margin: '6px 0 2px',
+              padding: '8px 10px',
+              fontSize: 11,
+              lineHeight: 1.5,
+              fontFamily: 'var(--mono)',
+              color: 'var(--ink)',
+              background: 'var(--well)',
+              overflowX: 'auto',
+            }}
+          >
+            {p.attempts.slice(-5).map(formatAttemptRow).join('\n')}
+          </pre>
+        )}
+
         <h3>{p.isUgc ? 'Course Leaderboard' : 'Daily Leaderboard'}</h3>
         <div className="board-wrap">
           <LeaderboardTable rows={p.response?.leaderboard ?? p.leaderboard} me={p.username} />
         </div>
 
-        <button
-          className="btn btn-primary btn-wide"
-          onClick={share}
-          disabled={!p.response || comment.busy || comment.res?.ok === true}
-        >
-          {comment.res?.ok ? 'Posted to comments' : comment.busy ? 'Posting…' : 'Post Blueprint to Comments'}
-        </button>
+        <div className="row">
+          <button
+            className="btn btn-primary"
+            style={{ flex: 2 }}
+            onClick={share}
+            disabled={!p.response || comment.busy || comment.res?.ok === true}
+          >
+            {comment.res?.ok ? 'Posted to comments' : comment.busy ? 'Posting…' : 'Post Flight Log'}
+          </button>
+          <button className="btn" style={{ flex: 1 }} onClick={copyLog}>
+            {copied ? 'Copied' : 'Copy Log'}
+          </button>
+        </div>
         {comment.res && <div className={comment.res.ok ? 'success' : 'error'}>{comment.res.status}</div>}
 
         <div className="row">

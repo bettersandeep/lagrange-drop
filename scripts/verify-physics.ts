@@ -143,7 +143,7 @@ for (let d = 0; d < DAYS; d++) {
   // SOI cutoff: a rocket starting outside Earth's SOI feels no planet gravity, flies a straight line, and escapes.
   const soi = planetSoi(level.planet);
   const deep = simulate(
-    { ...level, asteroids: [], debris: [], station: { x: 1e6, z: 1e6, radius: 0.9 }, launch: { x: soi + 0.5, z: 0, rot: 6, speed: 10 } },
+    { ...level, anomaly: undefined, asteroids: [], debris: [], station: { x: 1e6, z: 1e6, radius: 0.9 }, launch: { x: soi + 0.5, z: 0, rot: 6, speed: 10 } },
     [],
   );
   assert.ok(deep.steps > 2 * ASCENT_STEPS, `${dayKey}: SOI run too short`);

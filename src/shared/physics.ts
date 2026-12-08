@@ -249,6 +249,19 @@ export function simulate(level: Level, parts: readonly Part[], opts: SimOptions 
     const g = ascent || !soiK ? 0 : (soiK * mu) / (r2 * rr);
     let ax = -x * g;
     let az = -z * g;
+    // Daily orbital anomalies (exact arithmetic for bit-identical client/server simulation).
+    if (level.anomaly?.kind === 'solar-wind') {
+      ax += level.anomaly.x ?? 0;
+      az += level.anomaly.z ?? 0;
+    } else if (level.anomaly?.kind === 'gravity-inversion') {
+      const rMin = level.anomaly.x ?? 10.5;
+      const rMax = level.anomaly.z ?? 13.5;
+      if (r2 > rMin * rMin && r2 < rMax * rMax && r2 > 1e-6) {
+        const invR = 1 / Math.sqrt(r2);
+        ax += x * invR * 2.2;
+        az += z * invR * 2.2;
+      }
+    }
     if (ascent) {
       const w = ease(step / ASCENT_STEPS) - ease((step - 1) / ASCENT_STEPS);
       vx += burnX * w;

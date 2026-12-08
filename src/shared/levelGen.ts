@@ -1,6 +1,6 @@
 import { DEBRIS_RADIUS, HZ, LAUNCH_ALTITUDE, ROT_STEPS, dir, normalizeSpin, partsCost, sanitizeDebrisPos, simulate } from './physics';
 import { dayNumberOf, int, mulberry32, pick, range, seedOf, type Rng } from './prng';
-import type { BiomeId, Circle, DailyBonus, Debris, DebrisVariant, Level, LevelTheme, Part, PartKind, Vec2 } from './types';
+import type { BiomeId, Circle, DailyBonus, Debris, DebrisVariant, Level, LevelAnomaly, LevelTheme, Part, PartKind, Vec2 } from './types';
 
 export interface Biome {
   id: BiomeId;
@@ -74,6 +74,7 @@ const PROBE_NAMES = [
 export interface DayPlan {
   theme: LevelTheme;
   bonus: DailyBonus;
+  anomaly?: LevelAnomaly;
   budget: number;
   /** Inclusive asteroid count range. */
   asteroids: [number, number];
@@ -119,6 +120,7 @@ export const WEEK: readonly DayPlan[] = [
   {
     theme: { id: 'asteroid-gauntlet', label: 'Asteroid Gauntlet', note: 'Heavy rocks pull hard. Thread the gauntlet.', difficulty: 'Director' },
     bonus: { id: 'express-thu', label: 'Express Transfer (<= 4.2s)', points: 100, maxTime: 4.2 },
+    anomaly: { kind: 'solar-wind', label: 'Solar Wind', note: 'Steady solar wind drifts all craft gently toward +X.', x: 0.45, z: -0.18 },
     budget: 85,
     asteroids: [3, 4],
     bannedParts: [],
@@ -127,6 +129,7 @@ export const WEEK: readonly DayPlan[] = [
   {
     theme: { id: 'high-energy-capture', label: 'High-Energy Capture', note: 'Moonlets offline. Boost hard, then brake or push into the dock.', difficulty: 'Anomaly' },
     bonus: { id: 'capture-fri', label: 'Speed Capture (<= 5.5s)', points: 100, maxTime: 5.5 },
+    anomaly: { kind: 'eclipse', label: 'Eclipse Shadow', note: 'Preview fades inside the planet shadow. Fly by instinct.' },
     budget: 80,
     asteroids: [3, 3],
     bannedParts: ['buoy'],
@@ -135,6 +138,7 @@ export const WEEK: readonly DayPlan[] = [
   {
     theme: { id: 'sail-and-pulsar', label: 'Sail & Pulsar', note: 'Ion Gates, Moonlets & Aerobrakes offline. Sails and pulsars only.', difficulty: 'Anomaly' },
     bonus: { id: 'minimal-sat', label: 'Minimalist (<= $40M)', points: 100, maxCost: 40 },
+    anomaly: { kind: 'gravity-inversion', label: 'Inversion Ring', note: 'An outer violet band pushes craft gently outward.', x: 10.5, z: 13.5 },
     budget: 80,
     asteroids: [3, 3],
     bannedParts: ['ring', 'buoy', 'nebula'],
@@ -310,6 +314,7 @@ export function generateLevel(
       par: 0,
       bounds: biome.bounds,
       maxTime: MAX_TIME,
+      ...(plan.anomaly ? { anomaly: plan.anomaly } : {}),
     };
 
     // 1. Reference parts, each placed on the path flown with the parts before it.

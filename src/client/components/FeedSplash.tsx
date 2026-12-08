@@ -26,6 +26,11 @@ export function FeedSplash({ init, onPlay }: Props) {
         </div>
         <h1 className="splash-title">Lagrange Drop</h1>
         <p className="splash-sub">{theme?.note ?? 'Bend gravity. Deliver the parcel. Spend less than par.'}</p>
+        {level.anomaly && (
+          <p className="splash-sub" style={{ color: '#c4b5fd', marginBottom: 6 }}>
+            Anomaly · {level.anomaly.label}: {level.anomaly.note}
+          </p>
+        )}
         {level.bonus && (
           <p className="splash-sub" style={{ color: 'var(--brass)', marginBottom: 8 }}>
             Daily Bonus (+{level.bonus.points}): {level.bonus.label}
@@ -37,8 +42,13 @@ export function FeedSplash({ init, onPlay }: Props) {
           </p>
         )}
         {init.userBest != null && (
-          <p className="splash-sub" style={{ color: 'var(--phosphor)', marginBottom: 10 }}>
+          <p className="splash-sub" style={{ color: 'var(--phosphor)', marginBottom: 8 }}>
             Your best: {init.userBest.toLocaleString()} pts{init.userRank ? ` · Rank #${init.userRank}` : ''}
+          </p>
+        )}
+        {(init.userAssists ?? 0) > 0 && (
+          <p className="splash-sub" style={{ color: 'var(--brass)', marginBottom: 10 }}>
+            Your wrecks assisted {init.userAssists} {init.userAssists === 1 ? 'pilot' : 'pilots'} into orbit
           </p>
         )}
         <div className="splash-stats">

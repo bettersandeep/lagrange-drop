@@ -37,6 +37,16 @@ export interface Debris extends Vec2 {
   avatarUrl?: string;
   /** Seeded probe wreck from the level generator, not a real player's crash. */
   isStarter?: boolean;
+  /** Auto-written cause of death or moderated preset epitaph. */
+  epitaph?: string;
+}
+
+export interface AttemptRow {
+  squares: number;
+  outcome: Outcome;
+  bounced: boolean;
+  km: number;
+  time: number;
 }
 
 export type BiomeId = 'meadow' | 'glacier' | 'coral' | 'ember' | 'candy';
@@ -57,6 +67,17 @@ export interface DailyBonus {
   maxParts?: number;
   maxTime?: number;
   maxCost?: number;
+}
+
+export type AnomalyKind = 'solar-wind' | 'eclipse' | 'gravity-inversion';
+
+export interface LevelAnomaly {
+  kind: AnomalyKind;
+  label: string;
+  note: string;
+  /** Solar wind vector (u/s^2) or inversion ring [rMin, rMax]. */
+  x?: number;
+  z?: number;
 }
 
 export interface Level {
@@ -82,6 +103,8 @@ export interface Level {
   theme?: LevelTheme;
   /** Optional secondary daily commendation (+100 pts) for leaderboard depth. */
   bonus?: DailyBonus;
+  /** Optional daily physics anomaly (solar wind, eclipse shadow, or inversion ring). */
+  anomaly?: LevelAnomaly;
   /** Parts that cannot be placed on this level. Absent = all parts allowed. */
   bannedParts?: PartKind[];
 }
@@ -128,6 +151,8 @@ export interface InitResponse {
   postId: string | null;
   username: string | null;
   userStreak: number;
+  /** How many Redditors have bounced off this player's wrecks to dock. */
+  userAssists?: number;
   /** Player's best score and 1-based rank on this puzzle, if already delivered. */
   userBest?: number | null;
   userRank?: number | null;
@@ -157,6 +182,8 @@ export interface ScoreResponse {
   best: number;
   streak: number;
   flair: FlairLabel;
+  /** True when the player beat the day's Par cost (strictly cheaper than par). */
+  parBreaker?: boolean;
 }
 
 /** A crashed run. The server re-flies it and places the wreck where it really ended. */
@@ -167,6 +194,8 @@ export interface DebrisRequest {
   parts: Part[];
   /** Same meaning as `ScoreRequest.launchSpin`. Default 0. */
   launchSpin?: number;
+  /** Optional moderated preset epitaph. */
+  epitaph?: string;
 }
 
 export interface DebrisMessage {

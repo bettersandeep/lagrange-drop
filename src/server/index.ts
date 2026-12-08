@@ -4,6 +4,7 @@ import { Hono, type Context as HonoContext } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { BIOMES, biomeOf, debrisLivery, generateDailyLevel, unassistedSafe } from '../shared/levelGen';
+import { PRESET_EPITAPHS, autoCauseOfDeath, buildAttemptRow, formatAttemptRow } from '../shared/flightLog';
 import {
   MAX_SPEED,
   ROT_STEPS,
@@ -17,6 +18,7 @@ import {
 import { dayKeyOf } from '../shared/prng';
 import {
   PART_COSTS,
+  type AttemptRow,
   type Circle,
   type CommentResponse,
   type CommunityDebris,
@@ -188,7 +190,21 @@ const lbKey = (scope: string) => `lb:${scope}`;
 const debrisKey = (scope: string) => `debris:${scope}`;
 const statsKey = (scope: string) => `stats:${scope}`;
 const runKey = (scope: string) => `run:${scope}`;
+const attKey = (scope: string, username: string) => `att:${scope}:${username}`;
 const userKey = (username: string) => `user:${username}`;
+
+async function appendAttempt(scope: string, username: string, row: AttemptRow): Promise<void> {
+  const key = attKey(scope, username);
+  let rows: AttemptRow[] = [];
+  try {
+    const raw = await redis.get(key);
+    if (raw) rows = JSON.parse(raw) as AttemptRow[];
+  } catch {
+    rows = [];
+  }
+  rows = [...rows, row].slice(-6);
+  await redis.set(key, JSON.stringify(rows));
+}
 
 async function topScores(scope: string): Promise<LeaderboardEntry[]> {
   const rows = await redis.zRange(lbKey(scope), 0, LEADERBOARD_SIZE - 1, { by: 'rank', reverse: true });
@@ -280,6 +296,7 @@ app.get('/api/init', async (c) => {
     postId: context.postId ?? null,
     username,
     userStreak: liveStreak(user),
+    userAssists: Number(user.assists ?? 0),
     userBest: userScore ?? null,
     userRank: zRank === undefined ? null : zCard - zRank,
     leaderboard,
@@ -311,6 +328,7 @@ app.post('/api/score', async (c) => {
   // ponytail: two candidate debris sets; send the client's debris snapshot ids if this proves too loose.
   const community = await communityDebris(scope);
   let breakdown: ScoreBreakdown | null = null;
+  let bestRun: SimResult | null = null;
   let time = 0;
   for (const debris of [level.debris, [...level.debris, ...community]]) {
     const run = simulate({ ...level, debris }, parts, { launchSpin });
@@ -318,10 +336,29 @@ app.post('/api/score', async (c) => {
     const b = scoreRun(level, parts, run);
     if (!breakdown || b.total > breakdown.total) {
       breakdown = b;
+      bestRun = run;
       time = run.time;
     }
   }
-  if (!breakdown) return fail(422, 'Replay did not deliver. Score rejected.');
+  if (!breakdown || !bestRun) return fail(422, 'Replay did not deliver. Score rejected.');
+
+  await appendAttempt(scope.key, username, buildAttemptRow(level, bestRun));
+  const assistedOwners = Array.from(
+    new Set(
+      bestRun.events
+        .filter((e) => e.type === 'debris' && e.ref)
+        .map((e) => community.find((d) => d.id === e.ref)?.user)
+        .filter((u): u is string => !!u && u !== username),
+    ),
+  );
+  for (const owner of assistedOwners) {
+    await redis.hIncrBy(userKey(owner), 'assists', 1);
+  }
+
+  const parBreaker = !scope.ugc && level.par > 0 && cost < level.par;
+  if (parBreaker) {
+    await redis.set(`parbreaker:${scope.key}`, JSON.stringify({ username, cost }));
+  }
 
   const lb = lbKey(scope.key);
   const prev = await redis.zScore(lb, username);
@@ -338,6 +375,8 @@ app.post('/api/score', async (c) => {
         kinds,
         bonus: breakdown.bonus ?? 0,
         bonusLabel: breakdown.bonusLabel ?? '',
+        assistedBy: assistedOwners,
+        parBreaker,
       }),
     });
   }
@@ -388,6 +427,7 @@ app.post('/api/score', async (c) => {
     best,
     streak,
     flair,
+    parBreaker,
   });
 });
 
@@ -419,6 +459,7 @@ app.post('/api/debris', async (c) => {
     }
   }
   if (!sim) return fail(422, 'This build delivers. Wreckage rejected.');
+  await appendAttempt(scope.key, username, buildAttemptRow(level, sim));
   // Escaped rockets stop just past the boundary; crashes can end inside the planet or a hazard.
   const p =
     sanitizeDebrisPos(level, sim.end.x, sim.end.z, [...level.debris, ...community]) ??
@@ -436,6 +477,8 @@ app.post('/api/debris', async (c) => {
     // No Snoovatar; the client falls back to the livery.
   }
   const { variant, accent } = debrisLivery(username);
+  const customEp = typeof body.epitaph === 'string' && (PRESET_EPITAPHS as readonly string[]).includes(body.epitaph) ? body.epitaph : null;
+  const epitaph = customEp ?? autoCauseOfDeath(level, parts, sim);
   const debris: CommunityDebris = {
     id: `${username}-${createdAt}`,
     x: p.x,
@@ -443,6 +486,7 @@ app.post('/api/debris', async (c) => {
     user: username,
     variant,
     accent,
+    epitaph,
     ...(avatarUrl ? { avatarUrl } : {}),
     createdAt,
   };
@@ -454,7 +498,7 @@ app.post('/api/debris', async (c) => {
     // Literal (not the interface) so it satisfies realtime's JsonValue constraint. Shape = DebrisMessage.
     await realtime.send('debris_channel', {
       scope: scope.key,
-      debris: { id: debris.id, x: p.x, z: p.z, user: username, variant, accent, ...(avatarUrl ? { avatarUrl } : {}), createdAt },
+      debris: { id: debris.id, x: p.x, z: p.z, user: username, variant, accent, epitaph, ...(avatarUrl ? { avatarUrl } : {}), createdAt },
     });
   } catch (err) {
     console.warn('realtime.send failed', err);
@@ -477,6 +521,8 @@ app.post('/api/comment', async (c) => {
     kinds: Partial<Record<PartKind, number>>;
     bonus?: number;
     bonusLabel?: string;
+    assistedBy?: string[];
+    parBreaker?: boolean;
   };
 
   // One card per user per puzzle keeps threads clean.
@@ -485,7 +531,18 @@ app.post('/api/comment', async (c) => {
   }
 
   const lb = lbKey(scope.key);
-  const [zRank, card, user] = await Promise.all([redis.zRank(lb, username), redis.zCard(lb), redis.hGetAll(userKey(username))]);
+  const [zRank, card, user, rawAtt] = await Promise.all([
+    redis.zRank(lb, username),
+    redis.zCard(lb),
+    redis.hGetAll(userKey(username)),
+    redis.get(attKey(scope.key, username)),
+  ]);
+  let attempts: AttemptRow[] = [];
+  try {
+    if (rawAtt) attempts = JSON.parse(rawAtt) as AttemptRow[];
+  } catch {
+    attempts = [];
+  }
   const labels: Record<PartKind, string> = {
     ring: 'Ion Gate',
     buoy: 'Moonlet',
@@ -500,11 +557,13 @@ app.post('/api/comment', async (c) => {
   const heading = scope.ugc
     ? `**${scope.ugc.title}** by u/${scope.ugc.author}`
     : `**${APP_TITLE} - Day #${level.dayNumber} · ${biomeOf(level.biome).name}**`;
-  const medal = run.cost <= level.par ? ' (under par)' : '';
+  const medal = run.parBreaker ? ' (PAR BREAKER)' : run.cost <= level.par ? ' (under par)' : '';
+  const logRows = attempts.slice(-5).map(formatAttemptRow);
   const text = [
     heading,
     '',
     `**${username}** delivered the parcel!`, // no u/ mention: posting your own card must not ping you
+    ...(logRows.length ? ['', '```', ...logRows, '```'] : []),
     '',
     '| Score | Rank | Budget | Flight | Streak |',
     '|:-:|:-:|:-:|:-:|:-:|',
@@ -512,6 +571,7 @@ app.post('/api/comment', async (c) => {
     '',
     `Parts: ${partsLine || 'none'}`,
     ...(run.bonus ? ['', `Daily Bonus: ${run.bonusLabel} (+${run.bonus})`] : []),
+    ...(run.assistedBy?.length ? ['', `Ricochet assist: ${run.assistedBy.map((u) => `u/${u}`).join(', ')}`] : []),
     '',
     '^(Placements stay hidden so nobody gets spoiled. Can you beat it?)',
   ].join('\n');

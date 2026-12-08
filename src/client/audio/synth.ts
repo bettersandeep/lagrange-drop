@@ -121,6 +121,34 @@ function noise({ at = 0, dur, gain = 0.3, filter = 'lowpass', freq, freqEnd, q =
 
 const midi = (n: number) => 440 * 2 ** ((n - 69) / 12);
 
+/** C-major pentatonic scale harmonized with the Rhodes Fmaj7-Em7-Dm9-Cmaj7 progression. */
+const ORBIT_SCALE = [72, 74, 76, 79, 81, 84, 86, 88, 91];
+let orbitStep = 0;
+
+/** Reset the melodic combo counter at each liftoff. */
+export function resetOrbitMelody(): void {
+  orbitStep = 0;
+}
+
+/** Plays the next ascending pentatonic bell note for Musical Orbits. */
+function nextOrbitNote(gain = 0.14): void {
+  const n = ORBIT_SCALE[Math.min(orbitStep++, ORBIT_SCALE.length - 1)]!;
+  tone({ type: 'triangle', freq: midi(n), dur: 0.34, gain });
+  tone({ type: 'sine', freq: midi(n + 12), dur: 0.22, gain: gain * 0.35, at: 0.01 });
+}
+
+/** Crisp pneumatic clack + cold-gas puff for twin SRB booster separation. */
+export function playStageSep(): void {
+  tone({ type: 'triangle', freq: 340, freqEnd: 110, dur: 0.09, gain: 0.18 });
+  noise({ dur: 0.22, gain: 0.14, filter: 'highpass', freq: 1800, freqEnd: 4200, attack: 0.01 });
+}
+
+/** Cinematic Doppler whoosh for an asteroid near-miss. */
+export function playNearMiss(): void {
+  noise({ dur: 0.36, gain: 0.18, filter: 'bandpass', freq: 420, freqEnd: 1800, q: 2.2, attack: 0.04 });
+  tone({ type: 'sine', freq: 280, freqEnd: 140, dur: 0.32, gain: 0.09, at: 0.05 });
+}
+
 /** Soft snap-click. */
 export function playPlace(): void {
   tone({ type: 'triangle', freq: 520, freqEnd: 880, dur: 0.09, gain: 0.25 });
@@ -144,9 +172,10 @@ export function playLaunch(): void {
   tone({ type: 'sine', freq: 90, freqEnd: 45, dur: 0.5, gain: 0.3 });
 }
 
-/** Bright rising arpeggio (C major). */
+/** Bright rising arpeggio + next Musical Orbit note. */
 export function playBoost(): void {
-  [72, 76, 79, 84].forEach((n, i) => tone({ type: 'triangle', freq: midi(n), at: i * 0.045, dur: 0.16, gain: 0.18 }));
+  nextOrbitNote(0.16);
+  [72, 76, 79, 84].forEach((n, i) => tone({ type: 'triangle', freq: midi(n), at: i * 0.045, dur: 0.14, gain: 0.12 }));
   noise({ dur: 0.25, gain: 0.08, filter: 'bandpass', freq: 2000, freqEnd: 6000, q: 2 });
 }
 
@@ -156,11 +185,12 @@ export function playBuoy(): void {
   tone({ type: 'sine', freq: 294, freqEnd: 330, dur: 0.6, gain: 0.1, attack: 0.08, detune: 8 });
 }
 
-/** Metallic ping with inharmonic partials. */
+/** Metallic ping with harmonized Musical Orbit bell. */
 export function playSail(): void {
-  tone({ type: 'sine', freq: 1568, dur: 0.5, gain: 0.18 });
-  tone({ type: 'sine', freq: 1568 * 2.76, dur: 0.25, gain: 0.06 });
-  tone({ type: 'triangle', freq: 1568 * 1.5, dur: 0.35, gain: 0.05 });
+  nextOrbitNote(0.18);
+  tone({ type: 'sine', freq: 1568, dur: 0.45, gain: 0.14 });
+  tone({ type: 'sine', freq: 1568 * 2.76, dur: 0.22, gain: 0.05 });
+  tone({ type: 'triangle', freq: 1568 * 1.5, dur: 0.3, gain: 0.04 });
 }
 
 /** Descending sci-fi push. */
@@ -178,9 +208,10 @@ export function playNebula(): void {
   );
 }
 
-/** Springy boing + clink. */
+/** Springy boing + Musical Orbit chime. */
 export function playDebrisBounce(): void {
-  tone({ type: 'triangle', freq: 300, freqEnd: 700, dur: 0.14, gain: 0.22 });
+  nextOrbitNote(0.18);
+  tone({ type: 'triangle', freq: 300, freqEnd: 700, dur: 0.14, gain: 0.2 });
   tone({ type: 'sine', freq: 2400, dur: 0.12, gain: 0.07, at: 0.01 });
 }
 
