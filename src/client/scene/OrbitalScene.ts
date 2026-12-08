@@ -97,6 +97,8 @@ export interface OrbitalSceneCallbacks {
   onLevelEdit?: (level: Level) => void;
   /** Live mission timer & velocity during flight (null when not flying). */
   onTelemetry?: (t: { time: number; speed: number } | null) => void;
+  /** Fired when a tap to place a part is blocked (so the HUD can show a brief reason). */
+  onBlockedPlace?: (reason: string) => void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3215,18 +3217,24 @@ export class OrbitalScene {
     this.ghostMats = mats;
   }
 
+  /** Returns a short human reason if `kind` cannot be placed at `p`, or null when valid. */
+  private placeBlockReason(p: THREE.Vector3, kind: PartKind): string | null {
+    const level = this.level;
+    if (!level) return 'Mission not loaded.';
+    const r = Math.hypot(p.x, p.z);
+    if (r < level.planet.radius + 0.8) return 'Too close to the planet.';
+    if (r > level.bounds - 0.8) return 'Outside the orbital boundary.';
+    if (level.bannedParts?.includes(kind)) return 'That hardware is offline today.';
+    if (partsCost(this.parts) + PART_COSTS[kind] > level.budget) return 'Over mission budget.';
+    if (this.parts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < MIN_PART_GAP)) return 'Too close to another part.';
+    if (Math.hypot(level.station.x - p.x, level.station.z - p.z) < level.station.radius + 0.35) return 'Too close to the station.';
+    if (level.asteroids.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < a.radius + 0.5)) return 'Too close to an asteroid.';
+    return null;
+  }
+
   /** Checks whether `kind` can be cleanly placed at `p` (budget, clearance, obstacles). */
   private canPlaceAt(p: THREE.Vector3, kind: PartKind): boolean {
-    const level = this.level;
-    if (!level) return false;
-    const r = Math.hypot(p.x, p.z);
-    if (r < level.planet.radius + 0.8 || r > level.bounds - 0.8) return false;
-    if (partsCost(this.parts) + PART_COSTS[kind] > level.budget) return false;
-    if (level.bannedParts?.includes(kind)) return false;
-    if (this.parts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < MIN_PART_GAP)) return false;
-    if (Math.hypot(level.station.x - p.x, level.station.z - p.z) < level.station.radius + 0.35) return false;
-    if (level.asteroids.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < a.radius + 0.5)) return false;
-    return true;
+    return this.placeBlockReason(p, kind) === null;
   }
 
   /** Updates the live 3D placement ghost position, tangent orientation, and valid/blocked tint. */
@@ -3268,8 +3276,10 @@ export class OrbitalScene {
 
   private tryPlace(p: THREE.Vector3): void {
     const kind = this.tool!;
-    if (!this.canPlaceAt(p, kind)) {
+    const reason = this.placeBlockReason(p, kind);
+    if (reason) {
       haptic(25);
+      this.cb.onBlockedPlace?.(reason);
       return;
     }
     // Face along the local orbital flow (counter-clockwise tangent) as a sensible default.

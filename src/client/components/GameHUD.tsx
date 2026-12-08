@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { biomeOf } from '../../shared/levelGen';
 import { partsCost } from '../../shared/physics';
 import { PART_COSTS, type Level, type Part, type PartKind } from '../../shared/types';
@@ -61,7 +61,7 @@ interface Props {
   showHint: boolean;
   ugc: boolean;
   pan: number;
-  telemetry: { time: number; speed: number } | null;
+  telemetryRef: RefObject<HTMLSpanElement | null>;
   onPan: (v: number) => void;
   /** Multiplies camera distance: < 1 zooms in. */
   onZoom: (factor: number) => void;
@@ -221,7 +221,7 @@ export function GameHUD(p: Props) {
             {p.title}
           </span>
           {/* Last word only ("Mossy Meadow" -> "Meadow") so the plate never truncates. */}
-          <span className={`badge biome-${p.level.biome} ${p.phase === 'flying' && p.telemetry ? 'hide-flying-sm' : ''}`} title={biomeOf(p.level.biome).name}>
+          <span className={`badge biome-${p.level.biome} ${p.phase === 'flying' ? 'hide-flying-sm' : ''}`} title={biomeOf(p.level.biome).name}>
             {biomeOf(p.level.biome).name.split(' ').pop()}
           </span>
           {!p.ugc && p.level.theme && (
@@ -229,11 +229,12 @@ export function GameHUD(p: Props) {
               {p.level.theme.label}
             </span>
           )}
-          {p.phase === 'flying' && p.telemetry && (
-            <span className="badge" style={{ color: 'var(--signal)', fontVariantNumeric: 'tabular-nums' }} aria-live="off">
-              T+{p.telemetry.time.toFixed(1)}s · {p.telemetry.speed.toFixed(1)} km/s
-            </span>
-          )}
+          <span
+            ref={p.telemetryRef}
+            className="badge"
+            style={{ display: 'none', color: 'var(--signal)', fontVariantNumeric: 'tabular-nums' }}
+            aria-live="off"
+          />
         </div>
 
         <div className="gauge" title={p.level.par > 0 ? `Par $${p.level.par}M USD` : undefined}>
@@ -280,7 +281,7 @@ export function GameHUD(p: Props) {
         {p.status ? (
           <div className="hint panel">{p.status}</div>
         ) : p.showHint ? (
-          building && <div className="hint panel">Pick a part below, tap empty space to place it, then Launch.</div>
+          building && <div className="hint panel">1. Pick a part below · 2. Tap empty space to place · 3. Hit Launch.</div>
         ) : (
           building && !p.selected && tipsOn && <Tip index={tip} onNext={() => setTip((i) => i + 1)} onHide={hideTips} />
         )}

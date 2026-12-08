@@ -27,6 +27,8 @@ interface Props {
   time: number;
   /** Local estimate until the server's authoritative breakdown arrives. */
   breakdown: ScoreBreakdown;
+  /** Community wrecks or historic probes bounced off during this run. */
+  bouncedWrecks?: string[];
   response: ScoreResponse | null;
   error: string | null;
   leaderboard: LeaderboardEntry[];
@@ -86,7 +88,18 @@ export function WinModal(p: Props) {
 
         <div className="breakdown muted">
           base {b.base} + saved {b.budgetSaved} + speed {b.speed} + style {b.style}
+          {b.bonus ? ` + bonus ${b.bonus}` : ''}
         </div>
+        {b.bonus && b.bonusLabel && (
+          <div className="badge ok" style={{ alignSelf: 'center', marginTop: 4 }}>
+            +{b.bonus} Daily Bonus · {b.bonusLabel}
+          </div>
+        )}
+        {p.bouncedWrecks && p.bouncedWrecks.length > 0 && (
+          <div className="badge warn" style={{ alignSelf: 'center', marginTop: 4 }}>
+            Ricocheted off {p.bouncedWrecks.slice(0, 2).join(', ')} (+40 style)
+          </div>
+        )}
 
         <h3>{p.isUgc ? 'Course Leaderboard' : 'Daily Leaderboard'}</h3>
         <div className="board-wrap">

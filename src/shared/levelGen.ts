@@ -1,6 +1,6 @@
 import { DEBRIS_RADIUS, HZ, LAUNCH_ALTITUDE, ROT_STEPS, dir, normalizeSpin, partsCost, sanitizeDebrisPos, simulate } from './physics';
 import { dayNumberOf, int, mulberry32, pick, range, seedOf, type Rng } from './prng';
-import type { BiomeId, Circle, Debris, DebrisVariant, Level, LevelTheme, Part, PartKind, Vec2 } from './types';
+import type { BiomeId, Circle, DailyBonus, Debris, DebrisVariant, Level, LevelTheme, Part, PartKind, Vec2 } from './types';
 
 export interface Biome {
   id: BiomeId;
@@ -73,6 +73,7 @@ const PROBE_NAMES = [
 
 export interface DayPlan {
   theme: LevelTheme;
+  bonus: DailyBonus;
   budget: number;
   /** Inclusive asteroid count range. */
   asteroids: [number, number];
@@ -85,6 +86,7 @@ export interface DayPlan {
 export const WEEK: readonly DayPlan[] = [
   {
     theme: { id: 'tight-budget', label: 'Tight Budget', note: 'Four rocks and a thin wallet. Every dollar counts.', difficulty: 'Deep Space' },
+    bonus: { id: 'frugal-sun', label: 'Frugal Architect (<= $55M)', points: 100, maxCost: 55 },
     budget: 70,
     asteroids: [4, 4],
     bannedParts: [],
@@ -92,6 +94,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'open-orbit', label: 'Open Orbit', note: 'All hardware online. One clean part can do it.', difficulty: 'Cadet' },
+    bonus: { id: 'one-part-mon', label: 'One-Part Ace (1 part)', points: 100, maxParts: 1 },
     budget: 100,
     asteroids: [1, 2],
     bannedParts: [],
@@ -99,6 +102,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'solar-corridor', label: 'Solar Corridor', note: 'Pulsars offline. Ride the gates and the sails.', difficulty: 'Cadet' },
+    bonus: { id: 'one-part-tue', label: 'Single-Part Master (1 part)', points: 100, maxParts: 1 },
     budget: 95,
     asteroids: [2, 2],
     bannedParts: ['repulsor'],
@@ -106,6 +110,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'gravity-slingshot', label: 'Gravity Slingshot', note: 'Ion Gates offline. Bend your orbit with gravity and sails.', difficulty: 'Director' },
+    bonus: { id: 'swift-wed', label: 'Gravity Dancer (<= 4.5s)', points: 100, maxTime: 4.5 },
     budget: 85,
     asteroids: [3, 3],
     bannedParts: ['ring'],
@@ -113,6 +118,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'asteroid-gauntlet', label: 'Asteroid Gauntlet', note: 'Heavy rocks pull hard. Thread the gauntlet.', difficulty: 'Director' },
+    bonus: { id: 'express-thu', label: 'Express Transfer (<= 4.2s)', points: 100, maxTime: 4.2 },
     budget: 85,
     asteroids: [3, 4],
     bannedParts: [],
@@ -120,6 +126,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'high-energy-capture', label: 'High-Energy Capture', note: 'Moonlets offline. Boost hard, then brake or push into the dock.', difficulty: 'Anomaly' },
+    bonus: { id: 'capture-fri', label: 'Speed Capture (<= 5.5s)', points: 100, maxTime: 5.5 },
     budget: 80,
     asteroids: [3, 3],
     bannedParts: ['buoy'],
@@ -127,6 +134,7 @@ export const WEEK: readonly DayPlan[] = [
   },
   {
     theme: { id: 'sail-and-pulsar', label: 'Sail & Pulsar', note: 'Ion Gates, Moonlets & Aerobrakes offline. Sails and pulsars only.', difficulty: 'Anomaly' },
+    bonus: { id: 'minimal-sat', label: 'Minimalist (<= $40M)', points: 100, maxCost: 40 },
     budget: 80,
     asteroids: [3, 3],
     bannedParts: ['ring', 'buoy', 'nebula'],
@@ -195,6 +203,7 @@ export function generateDailyLevel(dayKey: string): GeneratedLevel {
   const plan = WEEK[weekdayOf(dayKey)]!;
   const gen = generateLevel(seedOf(dayKey), { dayKey, dayNumber, biome }, plan);
   gen.level.theme = plan.theme;
+  gen.level.bonus = plan.bonus;
   gen.level.bannedParts = [...plan.bannedParts];
   return gen;
 }

@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import { biomeOf } from '../../shared/levelGen';
+import { dayKeyOf } from '../../shared/prng';
 import type { InitResponse } from '../../shared/types';
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 export function FeedSplash({ init, onPlay }: Props) {
   const { level } = init;
   const { theme } = level;
+  const isArchive = !init.isUgcPost && level.dayKey !== dayKeyOf();
   return (
     <div className="splash">
       <div className="splash-card panel">
@@ -24,6 +26,16 @@ export function FeedSplash({ init, onPlay }: Props) {
         </div>
         <h1 className="splash-title">Lagrange Drop</h1>
         <p className="splash-sub">{theme?.note ?? 'Bend gravity. Deliver the parcel. Spend less than par.'}</p>
+        {level.bonus && (
+          <p className="splash-sub" style={{ color: 'var(--brass)', marginBottom: 8 }}>
+            Daily Bonus (+{level.bonus.points}): {level.bonus.label}
+          </p>
+        )}
+        {isArchive && (
+          <p className="splash-sub" style={{ color: 'var(--stone)', marginBottom: 8 }}>
+            Archive Orbit · Daily streak counts on today&apos;s post
+          </p>
+        )}
         {init.userBest != null && (
           <p className="splash-sub" style={{ color: 'var(--phosphor)', marginBottom: 10 }}>
             Delivered today: {init.userBest.toLocaleString()} pts{init.userRank ? ` · Rank #${init.userRank}` : ''}

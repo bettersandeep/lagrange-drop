@@ -379,5 +379,20 @@ export function scoreRun(level: Level, parts: readonly Part[], result: SimResult
   const budgetSaved = (level.budget - cost) * 10;
   const speed = Math.max(0, Math.round((level.maxTime - result.time) * 20));
   const style = new Set(parts.map((p) => p.kind)).size * 25 + Math.min(result.bounces, MAX_SCORED_BOUNCES) * 40;
-  return { base, budgetSaved, speed, style, total: base + budgetSaved + speed + style, underPar: cost <= level.par };
+  const b = level.bonus;
+  const bonusHit =
+    !!b &&
+    (b.maxParts === undefined || parts.length <= b.maxParts) &&
+    (b.maxTime === undefined || result.time <= b.maxTime) &&
+    (b.maxCost === undefined || cost <= b.maxCost);
+  const bonus = bonusHit ? b!.points : 0;
+  return {
+    base,
+    budgetSaved,
+    speed,
+    style,
+    ...(bonus > 0 ? { bonus, bonusLabel: b!.label } : {}),
+    total: base + budgetSaved + speed + style + bonus,
+    underPar: cost <= level.par,
+  };
 }

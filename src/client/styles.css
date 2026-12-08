@@ -1285,11 +1285,11 @@ svg {
 
 @media (max-width: 420px) {
   :root {
-    --strip-h: 36px;
+    --strip-h: 40px;
   }
   .switch {
-    width: 28px;
-    height: 28px;
+    width: 34px;
+    height: 34px;
   }
   .part-key {
     display: none;

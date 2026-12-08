@@ -24,6 +24,7 @@ interface Win {
   cost: number;
   time: number;
   breakdown: ScoreBreakdown;
+  bouncedWrecks: string[];
   response: ScoreResponse | null;
   error: string | null;
 }
@@ -49,15 +50,6 @@ const OUTCOME_MSG: Record<Exclude<Outcome, 'delivered'>, string> = {
   crashed: 'Crashed. Adjust your parts and try again.',
   escaped: 'Lost to deep space. Try a different angle.',
   timeout: 'Out of time. Find a faster route.',
-};
-
-/** Storage can throw inside sandboxed webviews; the tutorial then just shows every session. */
-const seenTutorial = () => {
-  try {
-    return localStorage.getItem(TUTORIAL_KEY) === '1';
-  } catch {
-    return false;
-  }
 };
 
 const MAX_CLIENT_DEBRIS = 40;
@@ -94,7 +86,8 @@ export function App() {
   const [tutorial, setTutorial] = useState(false);
   const [tutorialShots, setTutorialShots] = useState<[string, string, string] | undefined>(undefined);
   const [pan, setPan] = useState(0);
-  const [telemetry, setTelemetry] = useState<{ time: number; speed: number } | null>(null);
+  const telemetryRef = useRef<HTMLSpanElement>(null);
+  const toastTimer = useRef<number | null>(null);
 
   // The scene lives outside React: created once, never re-rendered. Its callbacks go through
   // `handlers`, which always points at the latest render's closures.
@@ -109,7 +102,22 @@ export function App() {
       },
       onSimEnd: (r) => handlers.current?.simEnd(r),
       onLevelEdit: (l) => handlers.current?.levelEdit(l),
-      onTelemetry: setTelemetry,
+      onTelemetry: (t) => {
+        const el = telemetryRef.current;
+        if (!el) return;
+        if (!t) {
+          el.textContent = '';
+          el.style.display = 'none';
+        } else {
+          el.textContent = `T+${t.time.toFixed(1)}s · ${t.speed.toFixed(1)} km/s`;
+          el.style.display = 'inline-flex';
+        }
+      },
+      onBlockedPlace: (reason) => {
+        setStatus(reason);
+        if (toastTimer.current) window.clearTimeout(toastTimer.current);
+        toastTimer.current = window.setTimeout(() => setStatus((s) => (s === reason ? null : s)), 2000);
+      },
     });
     sceneRef.current = scene;
     scene.setSplashMode(true);
@@ -152,10 +160,6 @@ export function App() {
   // Music waits until the player enters the game; taps on the inline feed splash stay silent.
   useEffect(() => {
     if (init && !splash) startMusic();
-  }, [init, splash]);
-
-  useEffect(() => {
-    if (init && !splash && !seenTutorial()) setTutorial(true);
   }, [init, splash]);
 
   const closeTutorial = () => {
@@ -255,7 +259,19 @@ export function App() {
     const flown = scene().getParts();
     const cost = partsCost(flown);
     const breakdown = scoreRun(level, flown, r);
-    setWin({ cost, time: r.time, breakdown, response: null, error: null });
+    const allDebris = [...level.debris, ...community];
+    const bouncedWrecks = Array.from(
+      new Set(
+        r.events
+          .filter((e) => e.type === 'debris' && e.ref)
+          .map((e) => {
+            const d = allDebris.find((x) => x.id === e.ref);
+            return d ? (d.isStarter ? d.user : `u/${d.user}`) : null;
+          })
+          .filter((x): x is string => x !== null),
+      ),
+    );
+    setWin({ cost, time: r.time, breakdown, bouncedWrecks, response: null, error: null });
     api
       .submitScore({
         dateKey: level.dayKey,
@@ -418,7 +434,7 @@ export function App() {
           showHint={!placedOnce}
           ugc={inUgc}
           pan={pan}
-          telemetry={telemetry}
+          telemetryRef={telemetryRef}
           onPan={panTo}
           onZoom={(f) => scene().zoomBy(f)}
           onTool={pickTool}
@@ -453,6 +469,7 @@ export function App() {
           cost={win.cost}
           time={win.time}
           breakdown={win.breakdown}
+          bouncedWrecks={win.bouncedWrecks}
           response={win.response}
           error={win.error}
           leaderboard={init.leaderboard}

@@ -50,6 +50,15 @@ export interface LevelTheme {
   difficulty: Difficulty;
 }
 
+export interface DailyBonus {
+  id: string;
+  label: string;
+  points: number;
+  maxParts?: number;
+  maxTime?: number;
+  maxCost?: number;
+}
+
 export interface Level {
   id: string;
   dayKey: string;
@@ -71,6 +80,8 @@ export interface Level {
   maxTime: number;
   /** Daily mission identity. Absent on UGC and older levels. */
   theme?: LevelTheme;
+  /** Optional secondary daily commendation (+100 pts) for leaderboard depth. */
+  bonus?: DailyBonus;
   /** Parts that cannot be placed on this level. Absent = all parts allowed. */
   bannedParts?: PartKind[];
 }
@@ -184,6 +195,8 @@ export interface ScoreBreakdown {
   budgetSaved: number;
   speed: number;
   style: number;
+  bonus?: number;
+  bonusLabel?: string;
   total: number;
   underPar: boolean;
 }
