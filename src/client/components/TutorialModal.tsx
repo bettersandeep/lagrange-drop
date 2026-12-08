@@ -168,7 +168,7 @@ const STEPS: { title: string; body: string; art: ReactNode }[] = [
   },
   {
     title: 'Aim & Adjust Parts',
-    body: 'Select any Ion Gate or Solar Sail, then drag its golden aim handle (or use the angle slider and Q / E keys) to bend your 5.5-second trajectory preview right onto target.',
+    body: 'Select any Ion Gate or Solar Sail, then drag its golden aim handle (or use the angle slider and Q / E keys) to bend your 3-second trajectory preview onto course.',
     art: (
       <>
         <SpaceBg id="s2" />

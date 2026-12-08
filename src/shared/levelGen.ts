@@ -15,7 +15,7 @@ export interface Biome {
 export const BIOMES: readonly Biome[] = [
   {
     id: 'meadow',
-    name: 'Mossy Meadow',
+    name: 'Earth',
     colors: { planet: 0x7cc47f, accent: 0xf6e7a1, ocean: 0x3f7fbf, clouds: 0xffffff, atmosphere: 0xb8f2c8, sky: 0x1b2440 },
     planetRadius: [2.6, 3.2],
     mu: [260, 320],
@@ -23,7 +23,7 @@ export const BIOMES: readonly Biome[] = [
   },
   {
     id: 'glacier',
-    name: 'Glacier Pearl',
+    name: 'Europa',
     colors: { planet: 0xbfe3f5, accent: 0x7fb6e0, ocean: 0x4a78b0, clouds: 0xf4fbff, atmosphere: 0xd6f0ff, sky: 0x17213a },
     planetRadius: [2.4, 3.0],
     mu: [220, 280],
@@ -31,7 +31,7 @@ export const BIOMES: readonly Biome[] = [
   },
   {
     id: 'coral',
-    name: 'Coral Lagoon',
+    name: 'Kepler-22b',
     colors: { planet: 0x4fb3bf, accent: 0xff8e7a, ocean: 0x1f6f99, clouds: 0xfff3ea, atmosphere: 0x9fe7ef, sky: 0x13253a },
     planetRadius: [2.8, 3.4],
     mu: [280, 340],
@@ -39,7 +39,7 @@ export const BIOMES: readonly Biome[] = [
   },
   {
     id: 'ember',
-    name: 'Ember Hearth',
+    name: 'Io',
     colors: { planet: 0xe07a4f, accent: 0xffc46b, ocean: 0x5a2630, clouds: 0xffe2c4, atmosphere: 0xffb38a, sky: 0x2a1a2e },
     planetRadius: [3.0, 3.6],
     mu: [320, 380],
@@ -47,7 +47,7 @@ export const BIOMES: readonly Biome[] = [
   },
   {
     id: 'candy',
-    name: 'Candy Dunes',
+    name: 'Enceladus',
     colors: { planet: 0xf2a7c9, accent: 0xa8e6cf, ocean: 0xa77ad6, clouds: 0xfff0f7, atmosphere: 0xffd1e8, sky: 0x24193a },
     planetRadius: [2.5, 3.1],
     mu: [240, 300],
@@ -126,10 +126,10 @@ export const WEEK: readonly DayPlan[] = [
     builds: [['ring', 'nebula'], ['ring', 'repulsor']],
   },
   {
-    theme: { id: 'sail-and-pulsar', label: 'Sail & Pulsar', note: 'Ion Gates offline. Sails and pulsars only.', difficulty: 'Anomaly' },
+    theme: { id: 'sail-and-pulsar', label: 'Sail & Pulsar', note: 'Ion Gates, Moonlets & Aerobrakes offline. Sails and pulsars only.', difficulty: 'Anomaly' },
     budget: 80,
     asteroids: [3, 3],
-    bannedParts: ['ring'],
+    bannedParts: ['ring', 'buoy', 'nebula'],
     builds: [['repulsor'], ['sail'], ['repulsor', 'sail']],
   },
 ];

@@ -60,7 +60,11 @@ const seenTutorial = () => {
   }
 };
 
-const addUnique = (list: CommunityDebris[], d: CommunityDebris) => (list.some((x) => x.id === d.id) ? list : [...list, d]);
+const MAX_CLIENT_DEBRIS = 40;
+const addUnique = (list: CommunityDebris[], d: CommunityDebris) =>
+  list.some((x) => x.id === d.id)
+    ? list
+    : [...list, d].sort((a, b) => a.createdAt - b.createdAt).slice(-MAX_CLIENT_DEBRIS);
 
 export function App() {
   const host = useRef<HTMLDivElement>(null);
@@ -74,6 +78,7 @@ export function App() {
   const [splash, setSplash] = useState(true);
   const [phase, setPhase] = useState<Phase>('build');
   const [parts, setParts] = useState<Part[]>([]);
+  const partCountRef = useRef(0);
   const [selected, setSelected] = useState<Part | null>(null);
   const [tool, setTool] = useState<PartKind | null>(null);
   const [community, setCommunity] = useState<CommunityDebris[]>([]);
@@ -195,6 +200,7 @@ export function App() {
     const s = scene();
     s.loadLevel(level);
     s.setParts(keep);
+    partCountRef.current = keep.length;
     setParts(keep);
     setSelected(null);
     setPhase('build');
@@ -263,15 +269,17 @@ export function App() {
       })
       .then((res) => {
         setWin((w) => w && { ...w, response: res });
-        setInit((i) => i && { ...i, leaderboard: res.leaderboard, userStreak: res.streak });
+        setInit((i) => i && { ...i, leaderboard: res.leaderboard, userStreak: res.streak, userBest: res.best, userRank: res.rank });
       })
       .catch((err: unknown) => {
         const error =
           err instanceof api.ApiError && err.status === 401
             ? 'Log in to Reddit to save your score.'
-            : err instanceof Error
-              ? err.message
-              : 'Could not save your score.';
+            : err instanceof api.ApiError && err.status === 422
+              ? 'Debris shifted in orbit. Relaunch to verify your score.'
+              : err instanceof Error
+                ? err.message
+                : 'Could not save your score.';
         setWin((w) => w && { ...w, error });
       });
   };
@@ -309,9 +317,15 @@ export function App() {
 
   handlers.current = {
     partsChange: (p) => {
+      const added = p.length > partCountRef.current;
+      partCountRef.current = p.length;
       setParts(p);
       setStatus(null);
-      if (p.length > 0) setPlacedOnce(true);
+      if (added) {
+        setPlacedOnce(true);
+        setTool(null);
+        scene().setActiveTool(null);
+      }
       if (ugc?.proof) setUgc({ ...ugc, proof: null });
     },
     simEnd: (r) => {

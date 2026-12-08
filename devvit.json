@@ -23,7 +23,7 @@
     "items": [
       {
         "label": "Post today's Lagrange Drop",
-        "description": "Creates today's Daily Diorama post",
+        "description": "Creates today's Lagrange Drop daily post",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"

@@ -26,7 +26,7 @@ export const DEBRIS_RADIUS = 0.4;
 export const DEBRIS_RESTITUTION = 0.9;
 /** Radius around any placed part cleared of debris so wreckage can never block a part. */
 export const PART_DEBRIS_CLEAR = 1.5;
-export const PREVIEW_SECONDS = 5.5;
+export const PREVIEW_SECONDS = 3.0;
 /** Only this many debris bounces earn style points, so bounce farming does not pay. */
 export const MAX_SCORED_BOUNCES = 2;
 export const NEBULA_RADIUS = 1.65;

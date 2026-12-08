@@ -189,8 +189,8 @@ export function UgcEditor({ level, verified, onLevel, onPublish, onOpen, onExit 
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
-          <button className="btn btn-primary btn-wide" disabled={!verified || !title.trim() || busy} onClick={publish}>
-            {busy ? 'Publishing…' : 'Publish as Reddit Post'}
+          <button className="btn btn-primary btn-wide" disabled={!verified || !title.trim() || busy || !!msg?.ok} onClick={publish}>
+            {busy ? 'Publishing…' : msg?.ok ? 'Published' : 'Publish as Reddit Post'}
           </button>
           {!verified && <p className="muted small">Deliver the parcel once to unlock publishing.</p>}
           {msg && (

@@ -2571,10 +2571,10 @@ export class OrbitalScene {
     const path = sim.path;
     const n = Math.min(path.length / 2, PREVIEW_MAX_POINTS);
     this.previewCount = n;
-    this.previewLocked = sim.outcome === 'delivered';
+    this.previewLocked = false;
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     const col = geo.getAttribute('color') as THREE.BufferAttribute;
-    const c = new THREE.Color(this.previewLocked ? 0x38f5b8 : 0xfff1c9);
+    const c = new THREE.Color(0xfff1c9);
     for (let i = 0; i < n; i++) {
       pos.setXYZ(i, path[2 * i]!, 0.05, path[2 * i + 1]!);
       const fade = 1 - (i / Math.max(n, 1)) * 0.82; // additive blending: darker = more transparent
@@ -3267,13 +3267,11 @@ export class OrbitalScene {
   }
 
   private tryPlace(p: THREE.Vector3): void {
-    const level = this.level!;
     const kind = this.tool!;
-    const r = Math.hypot(p.x, p.z);
-    if (r < level.planet.radius + 0.8 || r > level.bounds - 0.8) return;
-    if (partsCost(this.parts) + PART_COSTS[kind] > level.budget) return;
-    if (level.bannedParts?.includes(kind)) return;
-    if (this.parts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < MIN_PART_GAP)) return;
+    if (!this.canPlaceAt(p, kind)) {
+      haptic(25);
+      return;
+    }
     // Face along the local orbital flow (counter-clockwise tangent) as a sensible default.
     const tangent = Math.atan2(p.x, -p.z);
     const rot = ((Math.round(tangent / STEP_RAD) % 24) + 24) % 24;

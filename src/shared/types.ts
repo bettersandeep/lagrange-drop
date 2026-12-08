@@ -117,6 +117,9 @@ export interface InitResponse {
   postId: string | null;
   username: string | null;
   userStreak: number;
+  /** Player's best score and 1-based rank on this puzzle, if already delivered. */
+  userBest?: number | null;
+  userRank?: number | null;
   leaderboard: LeaderboardEntry[];
   debris: CommunityDebris[];
   totalDeliveries: number;

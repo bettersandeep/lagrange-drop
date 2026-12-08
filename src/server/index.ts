@@ -264,11 +264,15 @@ app.onError((err, c) => {
 app.get('/api/init', async (c) => {
   const scope = await currentScope();
   const username = context.username ?? null;
-  const [leaderboard, debris, stats, user] = await Promise.all([
+  const lb = lbKey(scope.key);
+  const [leaderboard, debris, stats, user, userScore, zRank, zCard] = await Promise.all([
     topScores(scope.key),
     communityDebris(scope),
     redis.hGet(statsKey(scope.key), 'deliveries'),
     username ? redis.hGetAll(userKey(username)) : Promise.resolve<Record<string, string>>({}),
+    username ? redis.zScore(lb, username) : Promise.resolve(undefined),
+    username ? redis.zRank(lb, username) : Promise.resolve(undefined),
+    username ? redis.zCard(lb) : Promise.resolve(0),
   ]);
   return c.json<InitResponse>({
     level: scope.level,
@@ -276,6 +280,8 @@ app.get('/api/init', async (c) => {
     postId: context.postId ?? null,
     username,
     userStreak: liveStreak(user),
+    userBest: userScore ?? null,
+    userRank: zRank === undefined ? null : zCard - zRank,
     leaderboard,
     debris,
     totalDeliveries: Number(stats ?? 0),

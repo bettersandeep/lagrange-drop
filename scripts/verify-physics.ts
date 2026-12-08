@@ -34,7 +34,7 @@ for (let t = -20; t <= 20; t += 0.001) {
   assert.ok(n >= 0 && n < 2 * Math.PI && Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-9, `normalizeSpin(${t}) = ${n}`);
 }
 
-assert.equal(PREVIEW_SECONDS, 5.5);
+assert.equal(PREVIEW_SECONDS, 3.0);
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const seenThemes = new Set<string>();
 

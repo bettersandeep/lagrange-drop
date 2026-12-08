@@ -24,6 +24,11 @@ export function FeedSplash({ init, onPlay }: Props) {
         </div>
         <h1 className="splash-title">Lagrange Drop</h1>
         <p className="splash-sub">{theme?.note ?? 'Bend gravity. Deliver the parcel. Spend less than par.'}</p>
+        {init.userBest != null && (
+          <p className="splash-sub" style={{ color: 'var(--phosphor)', marginBottom: 10 }}>
+            Delivered today: {init.userBest.toLocaleString()} pts{init.userRank ? ` · Rank #${init.userRank}` : ''}
+          </p>
+        )}
         <div className="splash-stats">
           <div>
             <b>{init.totalDeliveries}</b>
